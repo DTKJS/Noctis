@@ -166,6 +166,15 @@ Run("OpenAiCompatibleEngine parses SSE lines and builds endpoints", () =>
 
     var (d3, done3) = OpenAiCompatibleEngine.ParseSseLine(": keep-alive");
     AssertTrue(d3 is null && !done3, "Comment line ignored");
+
+    // TranslateGemma single-user-turn prompt formatting
+    AssertTrue(OpenAiCompatibleEngine.IsTranslateGemmaModel("translategemma:4b"), "Should detect translategemma");
+    var tgMsgs = OpenAiCompatibleEngine.BuildMessages(
+        new LlmProviderConfig { Model = "translategemma:4b" },
+        "Attention is all you need.",
+        "auto",
+        LanguageHelper.Find("zh-Hans"));
+    AssertEqual(1, tgMsgs.Length, "TranslateGemma must use single user message");
 });
 
 Run("AzureTranslatorEngine normalizes regions and PrivacyLock blocks public engines", () =>

@@ -7,11 +7,11 @@
 - **双形态切换（`Alt + M`）**：侧边常驻对照栏 / 极简悬浮迷你条，支持置顶、贴边吸附与四边自由缩放。
 - **高效取词**：支持划词即译、剪贴板监听、全局热键 `Alt + Q`（保护原剪贴板），内置 PDF 断行、连字符与连字（`ﬁ`/`ﬂ`）自动修复。
 - **中英独立正文字体**：界面保持系统原生字体，正文支持分别选用本机任意中文字体与英文字体，并支持暗黑 / 浅色主题。
-- **多引擎与隐私保护**：支持 **Azure Translator（官方 No-Trace 无痕）**、**腾讯云 TMT**、OpenAI 兼容流式大模型、**本地 Ollama 离线模型**及内置免费引擎；API Key 采用 Windows DPAPI 本机加密存储，提供「未发表论文隐私保护锁」，零遥测、零中转。
+- **多引擎与隐私保护**：支持 **Azure Translator（官方 No-Trace 无痕）**、**腾讯云 TMT**、OpenAI 兼容流式大模型、**本地 Ollama 离线模型**（随软件自动静默启停，适配 `TranslateGemma` 等翻译模型）及内置免费引擎；API Key 采用 Windows DPAPI 本机加密存储，提供「未发表论文隐私保护锁」，零遥测、零中转。
 
 ## 下载安装
 
-前往 [Releases](https://github.com/DTKJS/Noctis/releases/latest) 下载 `Noctis-Setup-1.0.0.exe` 直接安装（已内置 `.NET 10` 运行时，无需管理员权限）。
+前往 [Releases](https://github.com/DTKJS/Noctis/releases/latest) 下载最新版安装包（`Noctis-Setup-1.0.1.exe`）直接安装（已内置 `.NET 10` 运行时，无需管理员权限）。
 
 ## 快捷键
 

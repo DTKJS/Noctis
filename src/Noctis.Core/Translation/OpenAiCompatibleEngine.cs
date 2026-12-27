@@ -37,19 +37,15 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
             throw new InvalidOperationException($"请先在设置中为「{_config.Name}」填写 API Key。");
 
         string endpoint = BuildCompletionsUrl(_config.BaseUrl);
-        string targetName = LanguageHelper.Find(targetLang).PromptName;
-        string systemPrompt = BuildSystemPrompt(_config, targetName);
+        var targetOpt = LanguageHelper.Find(targetLang);
+        object[] messages = BuildMessages(_config, text, sourceLang, targetOpt);
 
         var payloadObj = new
         {
             model = _config.Model,
             stream = true,
             temperature = _config.Temperature,
-            messages = new object[]
-            {
-                new { role = "system", content = systemPrompt },
-                new { role = "user", content = text }
-            }
+            messages
         };
 
         string payload = JsonSerializer.Serialize(payloadObj);
@@ -132,6 +128,36 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
             return trimmed;
         return $"{trimmed}/chat/completions";
+    }
+
+    public static bool IsTranslateGemmaModel(string? model) =>
+        !string.IsNullOrWhiteSpace(model)
+        && model.Contains("translategemma", StringComparison.OrdinalIgnoreCase);
+
+    public static object[] BuildMessages(LlmProviderConfig config, string text, string sourceLang, LanguageOption targetOpt)
+    {
+        if (IsTranslateGemmaModel(config.Model))
+        {
+            // TranslateGemma expects a single user turn with two blank lines before the source text.
+            string effectiveSrc = string.Equals(sourceLang, "auto", StringComparison.OrdinalIgnoreCase)
+                ? (LanguageHelper.IsPredominantlyChinese(text) ? "zh-Hans" : "en")
+                : sourceLang;
+            var srcOpt = LanguageHelper.Find(effectiveSrc);
+            string userPrompt =
+                $"You are a professional {srcOpt.PromptName} ({srcOpt.GoogleCode}) to {targetOpt.PromptName} ({targetOpt.GoogleCode}) translator. " +
+                $"Your goal is to accurately convey the meaning and nuances of the original {srcOpt.PromptName} text while adhering to {targetOpt.PromptName} grammar, vocabulary, and cultural sensitivities. " +
+                $"Produce only the {targetOpt.PromptName} translation, without any additional explanations or commentary.\n\n" +
+                $"Please translate the following {srcOpt.PromptName} text into {targetOpt.PromptName}:\n\n\n{text}";
+
+            return [new { role = "user", content = userPrompt }];
+        }
+
+        string systemPrompt = BuildSystemPrompt(config, targetOpt.PromptName);
+        return
+        [
+            new { role = "system", content = systemPrompt },
+            new { role = "user", content = text }
+        ];
     }
 
     public static string BuildSystemPrompt(LlmProviderConfig config, string targetLanguageName)

@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private readonly TranslationOrchestrator _orchestrator;
     private readonly GlobalCaptureService _captureService;
     private readonly TrayService _trayService;
+    private readonly OllamaService _ollamaService;
+    private readonly CancellationTokenSource _appLifetimeCts = new();
 
     private AppSettings _settings;
     private IntPtr _hwnd;
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
     private long _translationRequestSeq;
     private bool _webViewReady;
     private bool _isExiting;
+    private bool _cleanedUp;
     private bool _applyingBounds;
 
     public MainWindow()
@@ -52,6 +55,7 @@ public partial class MainWindow : Window
         _orchestrator = new TranslationOrchestrator();
         _captureService = new GlobalCaptureService(Dispatcher);
         _trayService = new TrayService();
+        _ollamaService = new OllamaService();
 
         ApplyAppWindowIcon();
 
@@ -79,6 +83,15 @@ public partial class MainWindow : Window
         LocationChanged += OnBoundsChanged;
         SizeChanged += OnBoundsChanged;
         StateChanged += OnWindowStateChanged;
+        if (System.Windows.Application.Current is not null)
+        {
+            System.Windows.Application.Current.SessionEnding += OnSessionEnding;
+        }
+    }
+
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        CleanupResources();
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -119,7 +132,29 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // Silently spin up local Ollama on demand when Noctis opens (no boot autostart needed)
+        if (OllamaService.HasLocalOllamaProvider(_settings))
+        {
+            _ = PrestartOllamaAsync();
+        }
+
         await InitializeWebViewAsync();
+    }
+
+    private async Task PrestartOllamaAsync()
+    {
+        try
+        {
+            string? baseUrl = OllamaService.GetFirstOllamaBaseUrl(_settings);
+            if (!string.IsNullOrWhiteSpace(baseUrl))
+            {
+                await _ollamaService.EnsureRunningAsync(baseUrl, _appLifetimeCts.Token).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Non-fatal: translation flow will surface actionable error if Ollama is unavailable
+        }
     }
 
     private async Task InitializeWebViewAsync()
@@ -579,6 +614,10 @@ public partial class MainWindow : Window
         }
 
         SaveAndBroadcastSettings();
+        if (OllamaService.HasLocalOllamaProvider(_settings))
+        {
+            _ = PrestartOllamaAsync();
+        }
         PostToUi(new { type = "toast", message = "模型配置已保存", kind = "success" });
     }
 
@@ -594,6 +633,10 @@ public partial class MainWindow : Window
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            if (OllamaService.IsOllamaUrl(config.BaseUrl))
+            {
+                await _ollamaService.EnsureRunningAsync(config.BaseUrl, cts.Token);
+            }
             string msg = await _orchestrator.TestLlmProviderAsync(config, cts.Token);
             PostToUi(new { type = "llmTestResult", testId, ok = true, message = msg });
         }
@@ -645,6 +688,12 @@ public partial class MainWindow : Window
 
         try
         {
+            string? ollamaUrl = OllamaService.GetOllamaBaseUrlForEngine(_settings, engineDesc.Id);
+            if (!string.IsNullOrWhiteSpace(ollamaUrl))
+            {
+                await _ollamaService.EnsureRunningAsync(ollamaUrl, ct);
+            }
+
             var req = new TranslationRequest(text, sourceLang, targetLang, engineDesc.Id);
             var result = await _orchestrator.TranslateAsync(
                 req,
@@ -1000,8 +1049,20 @@ public partial class MainWindow : Window
 
     private void CleanupResources()
     {
+        if (_cleanedUp)
+            return;
+        _cleanedUp = true;
+
+        if (System.Windows.Application.Current is not null)
+        {
+            System.Windows.Application.Current.SessionEnding -= OnSessionEnding;
+        }
+
+        _appLifetimeCts.Cancel();
+        _appLifetimeCts.Dispose();
         _activeTranslationCts?.Cancel();
         _activeTranslationCts?.Dispose();
+        _ollamaService.Dispose();
         _captureService.Dispose();
         _trayService.Dispose();
         _orchestrator.Dispose();
