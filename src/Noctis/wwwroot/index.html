@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noctis</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style id="dynamicBodyFontStyle"></style>
+</head>
+<body data-mode="panel" data-theme="dark">
+  <div class="app-shell">
+    <!-- 8-Direction Invisible Window Resize Handles (All 4 Edges + 4 Corners) -->
+    <div class="resize-edge top" data-resize="top" aria-hidden="true"></div>
+    <div class="resize-edge bottom" data-resize="bottom" aria-hidden="true"></div>
+    <div class="resize-edge left" data-resize="left" aria-hidden="true"></div>
+    <div class="resize-edge right" data-resize="right" aria-hidden="true"></div>
+    <div class="resize-corner top-left" data-resize="topLeft" aria-hidden="true"></div>
+    <div class="resize-corner top-right" data-resize="topRight" aria-hidden="true"></div>
+    <div class="resize-corner bottom-left" data-resize="bottomLeft" aria-hidden="true"></div>
+    <div class="resize-corner bottom-right" data-resize="bottomRight" aria-hidden="true"></div>
+
+    <!-- ==================== PANEL TOP BAR ==================== -->
+    <header class="topbar panel-only" id="panelTitlebar">
+      <div class="brand drag-region" id="panelDragArea">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M5.5 18.5L12 5L18.5 18.5" stroke="url(#agyPrism)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="12" cy="14.6" r="1.9" fill="#A8C7FA"/>
+            <defs>
+              <linearGradient id="agyPrism" x1="5" y1="19" x2="19" y2="5" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#8AB4F8"/>
+                <stop offset="0.55" stop-color="#C58AF9"/>
+                <stop offset="1" stop-color="#7FCFB6"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span class="brand-name">Noctis</span>
+        <span class="status-pill" id="liveIndicator" data-tip="划词与剪贴板监听状态">
+          <span class="live-dot"></span>
+          <span class="status-pill-text" id="liveStatusText">监听中</span>
+        </span>
+        <span class="shield-pill hidden" id="privacyBadge" data-tip="当前使用官方安全/本地通道">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span id="privacyBadgeText">无痕</span>
+        </span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="circle-btn" id="btnDock" data-tip="贴靠屏幕右侧" aria-label="贴靠右侧">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3"/>
+            <line x1="15" y1="4" x2="15" y2="20"/>
+          </svg>
+        </button>
+        <button class="circle-btn" id="btnToggleMode" data-tip="极简迷你条 (Alt+M)" aria-label="切换极简迷你条">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="13" width="18" height="7" rx="3"/>
+            <path d="M8.5 7l3.5 3.5L15.5 7"/>
+          </svg>
+        </button>
+        <button class="circle-btn" id="btnPin" data-tip="窗口置顶" aria-label="置顶">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 17v5"/>
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1V3H8v2a1 1 0 0 1 1 1z"/>
+          </svg>
+        </button>
+        <button class="circle-btn" id="btnMaximize" data-tip="最大化 / 还原" aria-label="最大化">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2.5"/>
+          </svg>
+        </button>
+        <button class="circle-btn" id="btnSettings" data-tip="字体与翻译接口设置" aria-label="设置">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button class="circle-btn circle-btn-close" id="btnClose" data-tip="隐藏到托盘" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="18" y1="6" x2="6" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== MINI BAR HEADER ==================== -->
+    <header class="mini-header mini-only" id="miniHeader">
+      <div class="mini-left drag-region" id="miniDragArea">
+        <svg class="mini-mark" width="14" height="14" viewBox="0 0 24 24" fill="none">
+          <path d="M5.5 18.5L12 5L18.5 18.5" stroke="url(#agyPrismMini)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="agyPrismMini" x1="5" y1="19" x2="19" y2="5" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#8AB4F8"/>
+              <stop offset="1" stop-color="#C58AF9"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span class="mini-dot" id="miniLiveDot"></span>
+        <span class="mini-brand">Noctis</span>
+      </div>
+      <div class="mini-controls">
+        <button class="capsule-btn capsule-btn-sm" id="btnMiniEngine" data-tip="切换翻译引擎">
+          <span class="engine-dot"></span>
+          <span id="miniEngineLabel">Azure 官方无痕</span>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button class="circle-btn-sm" id="btnMiniAutoSelect" data-tip="划词即译">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 4l7.07 17 2.51-7.39L21 11.07z"/>
+          </svg>
+        </button>
+        <button class="circle-btn-sm" id="btnMiniClipboard" data-tip="剪贴板监听">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="8" y="2" width="8" height="4" rx="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          </svg>
+        </button>
+        <button class="circle-btn-sm" id="btnMiniCopy" data-tip="复制译文">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </button>
+        <button class="circle-btn-sm" id="btnMiniExpand" data-tip="展开对照栏 (Alt+M)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/>
+            <polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+        <button class="circle-btn-sm" id="btnMiniPin" data-tip="置顶">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 17v5"/>
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1V3H8v2a1 1 0 0 1 1 1z"/>
+          </svg>
+        </button>
+        <button class="circle-btn-sm circle-btn-close" id="btnMiniClose" data-tip="隐藏到托盘">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="18" y1="6" x2="6" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== ANTIGRAVITY STREAM WORKSPACE ==================== -->
+    <main class="workspace" id="workspace">
+      <div class="stream-container" id="resultCard">
+        <div class="stream-beam" id="streamBeam" aria-hidden="true"></div>
+
+        <!-- Empty Home State -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-spark" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+              <path d="M5.5 18.5L12 5L18.5 18.5" stroke="url(#agyHomeGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="12" cy="14.6" r="1.8" fill="#8AB4F8"/>
+              <defs>
+                <linearGradient id="agyHomeGrad" x1="5" y1="19" x2="19" y2="5" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#8AB4F8"/>
+                  <stop offset="0.55" stop-color="#C58AF9"/>
+                  <stop offset="1" stop-color="#7FCFB6"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <h1 class="empty-title">随时划词，静候译文</h1>
+          <p class="empty-sub">选中 PDF 或网页文本，自动修复断行与连字符</p>
+          <div class="shortcut-row panel-only">
+            <span class="shortcut-pill"><kbd>Alt</kbd> + <kbd>Q</kbd> 划词翻译</span>
+            <span class="shortcut-pill"><kbd>Alt</kbd> + <kbd>M</kbd> 迷你条</span>
+          </div>
+        </div>
+
+        <!-- Active Translation Stream -->
+        <div class="stream-scroll hidden" id="resultScroll">
+          <!-- Source Quote Bubble -->
+          <div class="source-bubble panel-only hidden" id="sourceBubble">
+            <div class="source-bubble-head">
+              <div class="source-bubble-meta">
+                <span class="trigger-badge hidden" id="triggerChip">划词</span>
+                <button class="pdf-pill hidden" id="pdfCleanedChip" type="button" data-tip="点击切换查看原始未清洗文本">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span id="pdfChipText">PDF 已优化</span>
+                </button>
+              </div>
+              <div class="source-bubble-actions">
+                <button class="text-btn" id="btnEditSource" type="button">编辑</button>
+                <button class="text-btn" id="btnCollapseSource" type="button">收起</button>
+              </div>
+            </div>
+            <div class="source-bubble-text" id="sourceBubbleText"></div>
+          </div>
+
+          <!-- Translation Prose -->
+          <div class="response-block" id="responseBlock">
+            <div class="response-head panel-only">
+              <span class="agy-spark" id="responseSpark" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z" fill="url(#sparkGrad)"/>
+                  <defs>
+                    <linearGradient id="sparkGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                      <stop stop-color="#8AB4F8"/>
+                      <stop offset="0.6" stop-color="#C58AF9"/>
+                      <stop offset="1" stop-color="#7FCFB6"/>
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </span>
+              <span class="meta-engine" id="metaEngine">Azure 官方无痕</span>
+              <span class="meta-sep hidden" id="metaSep1">·</span>
+              <span class="meta-lang hidden" id="metaLang">EN → ZH</span>
+              <span class="meta-sep hidden" id="metaSep2">·</span>
+              <span class="meta-time hidden" id="metaTime">0.32s</span>
+            </div>
+
+            <div class="response-body">
+              <div class="result-text" id="resultText"></div>
+              <span class="stream-caret hidden" id="streamCaret"></span>
+            </div>
+
+            <div class="response-actions panel-only" id="resultFooter">
+              <button class="action-pill" id="btnCopyResult" type="button">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+                <span id="copyBtnText">复制译文</span>
+              </button>
+              <button class="circle-btn-sm" id="btnRetranslate" data-tip="重新翻译" type="button">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="23 4 23 10 17 10"/>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                </svg>
+              </button>
+              <button class="circle-btn-sm" id="btnFontDown" data-tip="缩小字号" type="button">A-</button>
+              <button class="circle-btn-sm" id="btnFontUp" data-tip="增大字号" type="button">A+</button>
+              <button class="circle-btn-sm" id="btnClearSource" data-tip="清空当前内容" type="button">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Error Banner -->
+        <div class="error-box hidden" id="errorBox">
+          <div class="error-title">翻译未完成</div>
+          <div class="error-msg" id="errorMsg"></div>
+          <div class="error-actions">
+            <button class="capsule-btn" id="btnRetry" type="button">重试</button>
+            <button class="capsule-btn capsule-btn-primary hidden" id="btnSwitchBing" type="button">切换引擎</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== FLOATING COMPOSER (Panel Mode) ==================== -->
+      <section class="composer-wrap panel-only">
+        <div class="composer-card" id="composerCard">
+          <textarea
+            id="sourceInput"
+            class="composer-input"
+            rows="2"
+            spellcheck="false"
+            placeholder="输入或粘贴文本，按 Enter 翻译（或直接划选任意论文文字）…"
+          ></textarea>
+
+          <div class="composer-toolbar">
+            <div class="composer-left">
+              <div class="dropdown-wrap" id="engineDropdownWrap">
+                <button class="capsule-btn" id="btnEnginePicker" type="button">
+                  <span class="engine-dot" id="engineDot"></span>
+                  <span class="selector-text" id="engineLabel">B站 AI 翻译</span>
+                  <svg class="chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <div class="popover-menu popover-up" id="engineMenu"></div>
+              </div>
+
+              <div class="dropdown-wrap" id="langDropdownWrap">
+                <button class="capsule-btn capsule-btn-ghost" id="btnLangPicker" type="button">
+                  <span id="langLabel">中/英</span>
+                  <svg class="chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <div class="popover-menu popover-up" id="langMenu"></div>
+              </div>
+            </div>
+
+            <div class="composer-right">
+              <button class="chip-toggle" id="toggleAutoSelect" type="button" data-tip="划词即译（鼠标划选自动翻译）">划词</button>
+              <button class="chip-toggle" id="toggleClipboard" type="button" data-tip="剪贴板监听（Ctrl+C 即译）">剪贴板</button>
+              <button class="chip-toggle" id="togglePdfClean" type="button" data-tip="自动修复 PDF 断行、连字符与连字">PDF</button>
+              <button class="send-btn" id="btnSendTranslate" type="button" data-tip="翻译 (Enter)" aria-label="翻译">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="19" x2="12" y2="5"/>
+                  <polyline points="5 12 12 5 19 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Popover Menu for Mini Mode -->
+    <div class="popover-menu mini-engine-menu" id="miniEngineMenu"></div>
+
+    <!-- ==================== SETTINGS DRAWER ==================== -->
+    <div class="drawer-backdrop hidden" id="settingsBackdrop">
+      <aside class="settings-drawer" id="settingsDrawer" role="dialog" aria-label="设置">
+        <div class="drawer-header">
+          <div>
+            <h2 class="drawer-title">正文字体与翻译接口</h2>
+            <p class="drawer-subtitle">界面保持系统原生字体，正文支持中英独立选字</p>
+          </div>
+          <button class="circle-btn" id="btnCloseSettings" type="button" aria-label="关闭设置">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="6" y1="6" x2="18" y2="18"/>
+              <line x1="18" y1="6" x2="6" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="drawer-body">
+          <!-- Section 1: Separate Chinese & English Body Font Picker -->
+          <section class="settings-section">
+            <div class="section-title">正文字体与显示（UI 始终保持系统默认字体）</div>
+
+            <div class="font-card">
+              <div class="font-card-head">
+                <div class="font-summary">
+                  <div class="setting-name">中英独立正文字体</div>
+                  <div class="setting-desc">
+                    中文：<span id="currentZhFontLabel" class="accent-text">系统默认</span>
+                    <span class="meta-sep">·</span>
+                    英文：<span id="currentEnFontLabel" class="accent-text">系统默认</span>
+                  </div>
+                </div>
+                <button class="text-btn" id="btnResetFont" type="button">重置当前</button>
+              </div>
+
+              <!-- Live Mixed Chinese + English Reading Preview -->
+              <div class="font-preview-box" id="fontPreviewBox">
+                We propose a novel Transformer architecture — 我们提出了一种全新的 Transformer 架构，显著提升了长程建模精度 (2026)。
+              </div>
+
+              <!-- Split Chinese / English Font Tabs -->
+              <div class="font-tab-bar" id="fontTabBar">
+                <button class="font-tab active" data-font-tab="zh" type="button">中文字体</button>
+                <button class="font-tab" data-font-tab="en" type="button">英文字体</button>
+              </div>
+
+              <!-- Search Installed Fonts -->
+              <div class="font-search-row">
+                <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input
+                  type="text"
+                  id="fontSearchInput"
+                  class="font-search-input"
+                  placeholder="搜索本机已安装字体（如 霞鹜文楷、宋体、Times New Roman、Georgia）…"
+                />
+              </div>
+
+              <div class="font-list" id="fontList"></div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">正文字号</div>
+                <div class="setting-desc">当前 <span id="fontSizeValue">15</span>px</div>
+              </div>
+              <input type="range" id="fontSizeSlider" min="12" max="24" step="1" value="15" class="agy-slider" />
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">界面主题</div>
+                <div class="setting-desc">Antigravity 暗黑 / 浅色</div>
+              </div>
+              <div class="segmented" id="themeSegmented">
+                <button data-theme="dark" type="button">暗黑</button>
+                <button data-theme="light" type="button">浅色</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">窗口贴边位置</div>
+                <div class="setting-desc">固定在屏幕一侧，或拖动四边自由调整大小</div>
+              </div>
+              <div class="segmented" id="dockSegmented">
+                <button data-dock="left" type="button">左侧</button>
+                <button data-dock="none" type="button">悬浮</button>
+                <button data-dock="right" type="button">右侧</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">关闭时最小化到托盘</div>
+                <div class="setting-desc">保持后台划词与快捷键随时可用</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chkMinimizeTray" checked />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Section 2: Official Privacy-Safe Translation APIs (Azure + Tencent TMT) -->
+          <section class="settings-section">
+            <div class="section-title">官方翻译 API · 隐私安全</div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">未发表论文隐私保护锁</div>
+                <div class="setting-desc">开启后强制屏蔽公共免费接口，仅允许官方 API 或本地模型</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chkPrivacyLock" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <!-- Azure Official No-Trace Card -->
+            <div class="provider-card">
+              <div class="provider-card-head">
+                <div class="provider-card-title">
+                  <span class="engine-dot official"></span>
+                  <span>Azure Translator 官方无痕</span>
+                </div>
+                <span class="safe-tag">No-Trace · 200万字/月</span>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>密钥 (KEY 1)</label>
+                  <input type="password" id="azureApiKeyInput" placeholder="Azure 门户「密钥和终结点」中的 KEY 1" />
+                </div>
+                <div class="field">
+                  <label>位置 / 区域 (Region，如 global、eastasia、eastus2)</label>
+                  <input type="text" id="azureRegionInput" placeholder="global" />
+                </div>
+              </div>
+              <div class="provider-test-msg hidden" id="azureTestMsg"></div>
+              <div class="provider-actions">
+                <div class="provider-actions-left">
+                  <button class="capsule-btn capsule-btn-sm" id="btnTestAzure" type="button">测试连接</button>
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnSaveUseAzure" type="button">保存并启用</button>
+                </div>
+                <button class="text-btn" id="btnClearAzure" type="button">清除密钥</button>
+              </div>
+            </div>
+
+            <!-- Tencent Cloud TMT Official Card -->
+            <div class="provider-card">
+              <div class="provider-card-head">
+                <div class="provider-card-title">
+                  <span class="engine-dot official"></span>
+                  <span>腾讯云机器翻译 TMT</span>
+                </div>
+                <span class="safe-tag">官方 API · 500万字/月</span>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>SecretId</label>
+                  <input type="text" id="tencentSecretIdInput" placeholder="腾讯云访问管理 (CAM) 的 SecretId" />
+                </div>
+                <div class="field">
+                  <label>SecretKey</label>
+                  <input type="password" id="tencentSecretKeyInput" placeholder="腾讯云访问管理 (CAM) 的 SecretKey" />
+                </div>
+                <div class="field">
+                  <label>地域 (Region，如 ap-beijing、ap-shanghai、ap-guangzhou)</label>
+                  <input type="text" id="tencentRegionInput" placeholder="ap-beijing" />
+                </div>
+              </div>
+              <div class="provider-test-msg hidden" id="tencentTestMsg"></div>
+              <div class="provider-actions">
+                <div class="provider-actions-left">
+                  <button class="capsule-btn capsule-btn-sm" id="btnTestTencent" type="button">测试连接</button>
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnSaveUseTencent" type="button">保存并启用</button>
+                </div>
+                <button class="text-btn" id="btnClearTencent" type="button">清除密钥</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Section 3: Optional Custom LLM / Local Offline -->
+          <section class="settings-section">
+            <div class="section-title">自定义大模型 / 本地离线翻译（可选）</div>
+            <div class="preset-row">
+              <button class="preset-chip" data-preset="ollama" type="button">+ 本地 Ollama</button>
+              <button class="preset-chip" data-preset="deepseek" type="button">+ DeepSeek</button>
+              <button class="preset-chip" data-preset="openai" type="button">+ OpenAI</button>
+              <button class="preset-chip" data-preset="gemini" type="button">+ Gemini</button>
+              <button class="preset-chip" data-preset="custom" type="button">+ 自定义</button>
+            </div>
+            <div class="provider-list" id="providerList"></div>
+          </section>
+
+          <!-- Section 4: Hotkeys -->
+          <section class="settings-section">
+            <div class="section-title">快捷键一览</div>
+            <div class="hotkey-grid">
+              <div class="hotkey-row"><span>全局划词捕获翻译</span><span class="keys"><kbd>Alt</kbd><kbd>Q</kbd></span></div>
+              <div class="hotkey-row"><span>切换对照栏 / 极简迷你条</span><span class="keys"><kbd>Alt</kbd><kbd>M</kbd></span></div>
+              <div class="hotkey-row"><span>翻译底部输入框内容</span><span class="keys"><kbd>Enter</kbd></span></div>
+              <div class="hotkey-row"><span>复制当前译文</span><span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd></span></div>
+            </div>
+          </section>
+
+          <div class="drawer-footer-actions">
+            <button class="danger-ghost-btn" id="btnExitApp" type="button">彻底退出 Noctis</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast hidden" id="toast"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

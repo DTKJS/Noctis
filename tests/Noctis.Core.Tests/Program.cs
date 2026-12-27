@@ -1,0 +1,274 @@
+using Noctis.Core.Security;
+using Noctis.Core.Settings;
+using Noctis.Core.Text;
+using Noctis.Core.Translation;
+
+int passed = 0;
+int failed = 0;
+
+void Run(string name, Action test)
+{
+    try
+    {
+        test();
+        passed++;
+        Console.WriteLine($"  [PASS] {name}");
+    }
+    catch (Exception ex)
+    {
+        failed++;
+        Console.Error.WriteLine($"  [FAIL] {name}: {ex.Message}");
+    }
+}
+
+void AssertEqual<T>(T expected, T actual, string? msg = null)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"{msg ?? "Assertion failed"}\n    Expected: {expected}\n    Actual:   {actual}");
+}
+
+void AssertTrue(bool cond, string msg)
+{
+    if (!cond) throw new Exception(msg);
+}
+
+Console.WriteLine("Running Noctis.Core tests...");
+
+Run("PdfTextCleaner rejoins hyphens, expands ligatures, unwraps paragraph", () =>
+{
+    string raw = "We propose a novel trans-\nformer architecture that signiﬁ-\ncantly improves the eﬀectiveness of ﬂow\nmodeling across benchmarks.";
+    var res = PdfTextCleaner.Clean(raw);
+    AssertEqual(
+        "We propose a novel transformer architecture that significantly improves the effectiveness of flow modeling across benchmarks.",
+        res.Text);
+    AssertTrue(res.WasModified, "Expected WasModified=true");
+    AssertEqual(2, res.FixedHyphens, "FixedHyphens");
+    AssertEqual(3, res.FixedLigatures, "FixedLigatures");
+    AssertEqual(3, res.FixedLineBreaks, "FixedLineBreaks");
+});
+
+Run("PdfTextCleaner preserves true paragraph breaks and bullet lists", () =>
+{
+    string raw = "First paragraph line one\nline two.\n\nSecond paragraph:\n• First bullet\ncontinued line\n• Second bullet";
+    var res = PdfTextCleaner.Clean(raw);
+    AssertEqual(
+        "First paragraph line one line two.\n\nSecond paragraph:\n• First bullet continued line\n• Second bullet",
+        res.Text);
+});
+
+Run("PdfTextCleaner joins CJK line breaks without inserting spaces", () =>
+{
+    string raw = "本文提出了一种全新的深度学\n习框架用于处理多模态\n数据。";
+    var res = PdfTextCleaner.Clean(raw);
+    AssertEqual("本文提出了一种全新的深度学习框架用于处理多模态数据。", res.Text);
+});
+
+Run("PdfTextCleaner does not merge single-letter math hyphen expressions", () =>
+{
+    string raw = "Compute x-\ny for all inputs.";
+    var res = PdfTextCleaner.Clean(raw);
+    AssertEqual("Compute x- y for all inputs.", res.Text);
+    AssertEqual(0, res.FixedHyphens);
+});
+
+Run("PdfTextCleaner leaves clean single-line text unmodified", () =>
+{
+    var res = PdfTextCleaner.Clean("Attention Is All You Need.");
+    AssertEqual("Attention Is All You Need.", res.Text);
+    AssertTrue(!res.WasModified, "Expected WasModified=false");
+});
+
+Run("LanguageHelper auto-flips between English and Chinese", () =>
+{
+    AssertEqual("zh-Hans", LanguageHelper.ResolveTargetLanguage("Large language models scale well.", "auto", "auto"));
+    AssertEqual("en", LanguageHelper.ResolveTargetLanguage("大语言模型在推理任务上表现优异。", "auto", "auto"));
+    AssertEqual("ja", LanguageHelper.ResolveTargetLanguage("Hello world", "auto", "ja"));
+});
+
+Run("SettingsStore saves, loads, and sanitizes settings without NaN JSON errors", () =>
+{
+    string tempFile = Path.Combine(Path.GetTempPath(), $"noctis_test_{Guid.NewGuid():N}.json");
+    try
+    {
+        var store = new SettingsStore(tempFile);
+        var s = AppSettings.CreateDefault();
+        // Verify default AppSettings serializes cleanly with strict standard JsonSerializer (no NaN/Infinity)
+        string strictJson = System.Text.Json.JsonSerializer.Serialize(s);
+        AssertTrue(!strictJson.Contains("NaN", StringComparison.Ordinal), "Default settings must not contain NaN");
+
+        s.FontSize = 99; // should clamp to 24
+        s.ChineseFontFamily = "\"楷体\", \"KaiTi\"";
+        s.EnglishFontFamily = "\"Times New Roman\"";
+        s.Theme = "light";
+        s.ActiveEngineId = "missing_engine"; // should fall back to bilibili
+        s.LlmProviders.Add(new LlmProviderConfig
+        {
+            Id = "ds1",
+            Name = "DeepSeek",
+            BaseUrl = "https://api.deepseek.com/v1",
+            ApiKey = "sk-test",
+            Model = "deepseek-chat"
+        });
+        store.Save(s);
+
+        var loaded = store.Load();
+        AssertEqual(24, loaded.FontSize);
+        AssertEqual("\"楷体\", \"KaiTi\"", loaded.ChineseFontFamily);
+        AssertEqual("\"Times New Roman\"", loaded.EnglishFontFamily);
+        AssertEqual("light", loaded.Theme);
+        AssertEqual("bilibili", loaded.ActiveEngineId);
+        AssertEqual(1, loaded.LlmProviders.Count);
+        AssertEqual("DeepSeek", loaded.LlmProviders[0].Name);
+
+        loaded.ActiveEngineId = "ds1";
+        store.Save(loaded);
+        AssertEqual("ds1", store.Load().ActiveEngineId);
+    }
+    finally
+    {
+        if (File.Exists(tempFile)) File.Delete(tempFile);
+    }
+});
+
+Run("BingTranslationEngine parses response JSON and signs requests", () =>
+{
+    string json = """[{"detectedLanguage":{"language":"en","score":1.0},"translations":[{"text":"你好，世界","to":"zh-Hans"}]}]""";
+    var (text, detected) = BingTranslationEngine.ParseResponse(json);
+    AssertEqual("你好，世界", text);
+    AssertEqual("en", detected);
+
+    string sig = BingTranslationEngine.CreateSignature("api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans");
+    AssertTrue(sig.StartsWith("MSTranslatorAndroidApp::", StringComparison.Ordinal), "Expected signature prefix");
+    AssertEqual(4, sig.Split("::").Length, "Expected 4 signature parts");
+});
+
+Run("GoogleTranslationEngine parses multi-segment response JSON", () =>
+{
+    string json = """[[["第一句。","First sentence.",null,null,1],["第二句。","Second sentence.",null,null,1]],null,"en"]""";
+    var (text, detected) = GoogleTranslationEngine.ParseResponse(json);
+    AssertEqual("第一句。第二句。", text);
+    AssertEqual("en", detected);
+});
+
+Run("OpenAiCompatibleEngine parses SSE lines and builds endpoints", () =>
+{
+    AssertEqual("https://api.deepseek.com/v1/chat/completions",
+        OpenAiCompatibleEngine.BuildCompletionsUrl("https://api.deepseek.com/v1/"));
+    AssertEqual("https://api.openai.com/v1/chat/completions",
+        OpenAiCompatibleEngine.BuildCompletionsUrl("https://api.openai.com/v1/chat/completions"));
+
+    var (d1, done1) = OpenAiCompatibleEngine.ParseSseLine("""data: {"choices":[{"delta":{"content":"你好"}}]}""");
+    AssertEqual("你好", d1);
+    AssertTrue(!done1, "Should not be done");
+
+    var (d2, done2) = OpenAiCompatibleEngine.ParseSseLine("data: [DONE]");
+    AssertTrue(d2 is null && done2, "Should signal done");
+
+    var (d3, done3) = OpenAiCompatibleEngine.ParseSseLine(": keep-alive");
+    AssertTrue(d3 is null && !done3, "Comment line ignored");
+});
+
+Run("AzureTranslatorEngine normalizes regions and PrivacyLock blocks public engines", () =>
+{
+    AssertEqual("eastasia", AzureTranslatorEngine.NormalizeRegion("East Asia"));
+    AssertEqual("eastasia", AzureTranslatorEngine.NormalizeRegion("东亚"));
+    AssertEqual("global", AzureTranslatorEngine.NormalizeRegion(""));
+    AssertEqual("eastus2", AzureTranslatorEngine.NormalizeRegion(" East US 2 "));
+
+    AssertTrue(OpenAiCompatibleEngine.IsLocalUrl("http://localhost:11434/v1"), "localhost should be local");
+    AssertTrue(!OpenAiCompatibleEngine.IsLocalUrl("https://api.deepseek.com/v1"), "remote should not be local");
+
+    using var orch = new TranslationOrchestrator();
+    var s = AppSettings.CreateDefault();
+    s.Azure.ApiKey = "test-azure-key";
+    s.Azure.Region = "eastasia";
+    s.PrivacyLockEnabled = true;
+
+    var engines = orch.GetEngines(s);
+    AssertEqual(1, engines.Count, "Only Azure should appear under privacy lock");
+    AssertEqual("azure", engines[0].Id);
+});
+
+Run("TencentTmtEngine signs TC3-HMAC-SHA256 requests and parses responses", () =>
+{
+    string auth = TencentTmtEngine.BuildAuthorizationHeader("AKIDtest", "SecretKeyTest", """{"SourceText":"hello"}""", 1700000000);
+    AssertTrue(auth.StartsWith("TC3-HMAC-SHA256 Credential=AKIDtest/2023-11-14/tmt/tc3_request, SignedHeaders=content-type;host;x-tc-action, Signature=", StringComparison.Ordinal),
+        "Unexpected TC3 header: " + auth);
+    AssertEqual("ap-beijing", TencentTmtEngine.NormalizeRegion("北京"));
+    AssertEqual("ap-shanghai", TencentTmtEngine.NormalizeRegion("上海"));
+
+    string okJson = """{"Response":{"TargetText":"注意力就是你所需的一切。","Source":"en","Target":"zh","RequestId":"req-1"}}""";
+    var (translated, detected) = TencentTmtEngine.ParseResponse(okJson);
+    AssertEqual("注意力就是你所需的一切。", translated);
+    AssertEqual("en", detected);
+});
+
+Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering", () =>
+{
+    string secret = "sk-live-secret-987654321";
+    string encrypted = SecretProtector.Protect(secret);
+    AssertTrue(SecretProtector.IsProtected(encrypted), "Encrypted value must start with dpapi:");
+    AssertTrue(!encrypted.Contains(secret, StringComparison.Ordinal), "Plaintext must not appear in encrypted blob");
+    AssertEqual(secret, SecretProtector.Unprotect(encrypted));
+    AssertEqual("", SecretProtector.Unprotect("dpapi:not-valid-base64!!!"), "Corrupted blob must fail safely");
+    AssertEqual("legacy-plain-key", SecretProtector.Unprotect("legacy-plain-key"), "Legacy plaintext migrates seamlessly");
+
+    string tempFile = Path.Combine(Path.GetTempPath(), $"noctis_sec_{Guid.NewGuid():N}.json");
+    try
+    {
+        var store = new SettingsStore(tempFile);
+        var s = AppSettings.CreateDefault();
+        s.Azure.ApiKey = "azure-secret-xyz";
+        s.Tencent.SecretId = "AKID-public";
+        s.Tencent.SecretKey = "tencent-secret-uvw";
+        s.LlmProviders.Add(new LlmProviderConfig { Id = "p1", Name = "DS", ApiKey = "llm-secret-123" });
+        store.Save(s);
+
+        // Verify disk JSON never stores plaintext secrets
+        string diskJson = File.ReadAllText(tempFile);
+        AssertTrue(!diskJson.Contains("azure-secret-xyz", StringComparison.Ordinal), "Azure key leaked in plaintext!");
+        AssertTrue(!diskJson.Contains("tencent-secret-uvw", StringComparison.Ordinal), "Tencent key leaked in plaintext!");
+        AssertTrue(!diskJson.Contains("llm-secret-123", StringComparison.Ordinal), "LLM key leaked in plaintext!");
+        AssertTrue(diskJson.Contains("dpapi:", StringComparison.Ordinal), "Expected dpapi: prefix on disk");
+
+        // Verify in-memory settings stayed plaintext and reload recovers all secrets
+        AssertEqual("azure-secret-xyz", s.Azure.ApiKey);
+        var reloaded = store.Load();
+        AssertEqual("azure-secret-xyz", reloaded.Azure.ApiKey);
+        AssertEqual("tencent-secret-uvw", reloaded.Tencent.SecretKey);
+        AssertEqual("llm-secret-123", reloaded.LlmProviders[0].ApiKey);
+    }
+    finally
+    {
+        if (File.Exists(tempFile)) File.Delete(tempFile);
+    }
+});
+
+Console.WriteLine($"\nResult: {passed} passed, {failed} failed.");
+
+if (args.Contains("--live", StringComparer.OrdinalIgnoreCase))
+{
+    Console.WriteLine("\nRunning live translation smoke tests...");
+    using var orchestrator = new TranslationOrchestrator();
+    var settings = AppSettings.CreateDefault();
+    string sample = "Attention is all you need.";
+    foreach (string id in new[] { "bilibili", "bing", "google" })
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var res = await orchestrator.TranslateAsync(
+                new TranslationRequest(sample, "auto", "auto", id),
+                settings,
+                null,
+                cts.Token);
+            Console.WriteLine($"  [LIVE OK] {id} ({res.ElapsedMs}ms): {res.TranslatedText}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  [LIVE ERR] {id}: {ex.Message}");
+        }
+    }
+}
+
+return failed == 0 ? 0 : 1;

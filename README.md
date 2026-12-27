@@ -1,0 +1,39 @@
+# Noctis
+
+一款面向 Windows 10/11 的极简暗黑桌面翻译器（.NET 10 + WPF + WebView2），采用 Antigravity 风格设计，专为外文阅读与论文翻译打造。
+
+## 特性
+
+- **双形态切换（`Alt + M`）**：侧边常驻对照栏 / 极简悬浮迷你条，支持置顶、贴边吸附与四边自由缩放。
+- **高效取词**：支持划词即译、剪贴板监听、全局热键 `Alt + Q`（保护原剪贴板），内置 PDF 断行、连字符与连字（`ﬁ`/`ﬂ`）自动修复。
+- **中英独立正文字体**：界面保持系统原生字体，正文支持分别选用本机任意中文字体与英文字体，并支持暗黑 / 浅色主题。
+- **多引擎与隐私保护**：支持 **Azure Translator（官方 No-Trace 无痕）**、**腾讯云 TMT**、OpenAI 兼容流式大模型、**本地 Ollama 离线模型**及内置免费引擎；API Key 采用 Windows DPAPI 本机加密存储，提供「未发表论文隐私保护锁」，零遥测、零中转。
+
+## 下载安装
+
+前往 [Releases](https://github.com/DTKJS/Noctis/releases/latest) 下载 `Noctis-Setup-1.0.0.exe` 直接安装（已内置 `.NET 10` 运行时，无需管理员权限）。
+
+## 快捷键
+
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Alt + Q` | 全局划词翻译 |
+| `Alt + M` | 切换对照栏 / 极简迷你条 |
+| `Enter` | 翻译输入框内容（`Shift + Enter` 换行） |
+| `Ctrl + Shift + C` | 复制当前译文 |
+
+## 从源码构建
+
+需要 Windows 10/11 + [.NET 10 SDK](https://dotnet.microsoft.com/)：
+
+```powershell
+# 运行测试
+dotnet run --project tests/Noctis.Core.Tests/Noctis.Core.Tests.csproj
+
+# 编译运行
+dotnet run --project src/Noctis/Noctis.csproj
+```
+
+## License
+
+[MIT](LICENSE)

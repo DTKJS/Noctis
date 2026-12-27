@@ -1,0 +1,27 @@
+# Build outputs & binaries
+bin/
+obj/
+dist/
+dist_stage/
+release/
+installer/payload/
+Noctis.exe
+*.exe
+*.dll
+*.pdb
+*.nupkg
+
+# Local launchers & IDE files
+启动 Noctis.bat
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.log
+
+# Local secrets & configs
+settings.json
+.env
+*.key
+*.pfx

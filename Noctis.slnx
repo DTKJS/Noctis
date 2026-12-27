@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Noctis.Core/Noctis.Core.csproj" />
+    <Project Path="src/Noctis/Noctis.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Noctis.Core.Tests/Noctis.Core.Tests.csproj" />
+  </Folder>
+</Solution>
