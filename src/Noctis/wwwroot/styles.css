@@ -629,6 +629,19 @@ kbd {
   background: var(--success-soft);
   border-color: rgba(129, 201, 149, 0.35);
 }
+.action-pill.speaking,
+.circle-btn-sm.speaking,
+.text-btn.speaking {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  animation: speakPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes speakPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
 
 /* Error Banner */
 .error-box {
@@ -1429,6 +1442,60 @@ body[data-mode="mini"] .empty-sub { display: none; }
   border-color: var(--primary);
 }
 .field textarea { resize: vertical; min-height: 54px; line-height: 1.5; }
+
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.path-row input { flex: 1; min-width: 0; }
+.path-row button { flex-shrink: 0; }
+
+.safe-tag.warn {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.hotkey-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hotkey-record-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.hotkey-record-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--card-hover);
+}
+.hotkey-record-btn.recording {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  animation: speakPulse 1.3s ease-in-out infinite;
+}
+.hotkey-record-btn.conflict {
+  border-color: rgba(242, 139, 130, 0.55);
+}
+.setting-desc.err-text {
+  color: var(--error);
+}
 
 .provider-actions {
   display: flex;

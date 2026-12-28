@@ -9,6 +9,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
+using Noctis.Core.Input;
 using Noctis.Core.Settings;
 using Noctis.Core.Text;
 using Noctis.Core.Translation;
@@ -21,6 +22,7 @@ public partial class MainWindow : Window
 {
     private const int HotkeyIdCapture = 9001;
     private const int HotkeyIdToggleMode = 9002;
+    private const int HotkeyIdSpeak = 9003;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -34,17 +36,22 @@ public partial class MainWindow : Window
     private readonly GlobalCaptureService _captureService;
     private readonly TrayService _trayService;
     private readonly OllamaService _ollamaService;
+    private readonly LocalTtsService _ttsService;
     private readonly CancellationTokenSource _appLifetimeCts = new();
 
     private AppSettings _settings;
     private IntPtr _hwnd;
     private HwndSource? _hwndSource;
     private CancellationTokenSource? _activeTranslationCts;
+    private CancellationTokenSource? _activeTtsCts;
     private long _translationRequestSeq;
     private bool _webViewReady;
     private bool _isExiting;
     private bool _cleanedUp;
     private bool _applyingBounds;
+    private bool _speakHotkeyRegistered;
+    private string _speakHotkeyError = string.Empty;
+    private bool _recordingHotkey;
 
     public MainWindow()
     {
@@ -56,6 +63,7 @@ public partial class MainWindow : Window
         _captureService = new GlobalCaptureService(Dispatcher);
         _trayService = new TrayService();
         _ollamaService = new OllamaService();
+        _ttsService = new LocalTtsService();
 
         ApplyAppWindowIcon();
 
@@ -122,9 +130,10 @@ public partial class MainWindow : Window
 
         NativeMethods.AddClipboardFormatListener(_hwnd);
 
-        // Register global shortcuts: Alt+Q (capture selection), Alt+M (toggle panel/mini mode)
+        // Register global shortcuts: Alt+Q (capture selection), Alt+M (toggle panel/mini mode), customizable speak hotkey
         NativeMethods.RegisterHotKey(_hwnd, HotkeyIdCapture, NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, 0x51);
         NativeMethods.RegisterHotKey(_hwnd, HotkeyIdToggleMode, NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, 0x4D);
+        ApplySpeakHotkey();
 
         ApplyWindowModeAndBounds(initial: true);
         ApplyCaptureSettings();
@@ -248,6 +257,14 @@ public partial class MainWindow : Window
             else if (id == HotkeyIdToggleMode)
             {
                 ToggleWindowMode();
+                handled = true;
+            }
+            else if (id == HotkeyIdSpeak)
+            {
+                if (!_recordingHotkey)
+                {
+                    PostToUi(new { type = "hotkeySpeak" });
+                }
                 handled = true;
             }
         }
@@ -411,6 +428,26 @@ public partial class MainWindow : Window
                     HandleTestLlmProvider(root);
                     break;
 
+                case "speak":
+                    HandleSpeak(root);
+                    break;
+
+                case "stopSpeak":
+                    StopActiveSpeak();
+                    break;
+
+                case "browseTtsModel":
+                    HandleBrowseTtsModel();
+                    break;
+
+                case "setRecordingHotkey":
+                    HandleSetRecordingHotkey(root);
+                    break;
+
+                case "setSpeakHotkey":
+                    HandleSetSpeakHotkey(root);
+                    break;
+
                 case "resizeMini":
                     if (_settings.WindowMode == "mini" && root.TryGetProperty("height", out var hEl))
                     {
@@ -487,6 +524,12 @@ public partial class MainWindow : Window
             _settings.TargetLanguage = tlStr;
         if (patch.TryGetProperty("activeEngineId", out var eng) && eng.GetString() is { } engStr)
             _settings.ActiveEngineId = engStr;
+        if (patch.TryGetProperty("ttsEngine", out var te) && te.GetString() is { } teStr)
+            _settings.TtsEngine = teStr is "system" ? "system" : "melo";
+        if (patch.TryGetProperty("ttsModelPath", out var tmp) && tmp.GetString() is { } tmpStr)
+            _settings.TtsModelPath = tmpStr.Trim();
+        if (patch.TryGetProperty("ttsSpeed", out var tsp))
+            _settings.TtsSpeed = Math.Clamp(Math.Round(tsp.GetDouble(), 2), 0.7, 1.5);
 
         ApplyCaptureSettings();
         SaveAndBroadcastSettings();
@@ -644,6 +687,233 @@ public partial class MainWindow : Window
         {
             PostToUi(new { type = "llmTestResult", testId, ok = false, message = ex.Message });
         }
+    }
+
+    private void ApplySpeakHotkey()
+    {
+        if (_hwnd != IntPtr.Zero)
+            NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdSpeak);
+
+        _speakHotkeyRegistered = false;
+        _speakHotkeyError = string.Empty;
+
+        if (_hwnd == IntPtr.Zero || _recordingHotkey || string.IsNullOrWhiteSpace(_settings.SpeakHotkey))
+            return;
+
+        if (!HotkeySpec.TryParse(_settings.SpeakHotkey, out var spec, out string parseErr))
+        {
+            _speakHotkeyError = parseErr;
+            return;
+        }
+
+        if (IsReservedBuiltInHotkey(spec))
+        {
+            _speakHotkeyError = $"与内置快捷键 {spec.CanonicalText} 冲突，请换一个组合";
+            return;
+        }
+
+        bool ok = NativeMethods.RegisterHotKey(
+            _hwnd,
+            HotkeyIdSpeak,
+            spec.Modifiers | NativeMethods.MOD_NOREPEAT,
+            spec.VirtualKey);
+
+        _speakHotkeyRegistered = ok;
+        if (!ok)
+            _speakHotkeyError = $"快捷键 {spec.CanonicalText} 已被其他软件占用，请换一个组合";
+    }
+
+    private static bool IsReservedBuiltInHotkey(HotkeySpec spec)
+    {
+        return spec.Modifiers == HotkeySpec.ModAlt && spec.VirtualKey is 0x51 or 0x4D;
+    }
+
+    private void HandleSetRecordingHotkey(JsonElement root)
+    {
+        bool active = root.TryGetProperty("active", out var aEl) && aEl.GetBoolean();
+        _recordingHotkey = active;
+        if (_hwnd != IntPtr.Zero)
+        {
+            if (active)
+                NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdSpeak);
+            else
+                ApplySpeakHotkey();
+        }
+    }
+
+    private void HandleSetSpeakHotkey(JsonElement root)
+    {
+        string raw = root.TryGetProperty("hotkey", out var hEl) ? (hEl.GetString() ?? "").Trim() : "";
+        _recordingHotkey = false;
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            _settings.SpeakHotkey = string.Empty;
+            ApplySpeakHotkey();
+            SaveAndBroadcastSettings();
+            PostToUi(new { type = "toast", message = "已关闭全局朗读快捷键", kind = "info" });
+            return;
+        }
+
+        if (!HotkeySpec.TryParse(raw, out var spec, out string parseErr))
+        {
+            ApplySpeakHotkey();
+            SaveAndBroadcastSettings();
+            PostToUi(new { type = "toast", message = parseErr, kind = "error" });
+            return;
+        }
+
+        if (IsReservedBuiltInHotkey(spec))
+        {
+            ApplySpeakHotkey();
+            SaveAndBroadcastSettings();
+            PostToUi(new { type = "toast", message = $"与内置快捷键 {spec.CanonicalText}（划词 / 迷你条）冲突，请换一个组合", kind = "error" });
+            return;
+        }
+
+        _settings.SpeakHotkey = spec.CanonicalText;
+        ApplySpeakHotkey();
+        SaveAndBroadcastSettings();
+
+        if (_speakHotkeyRegistered)
+        {
+            PostToUi(new { type = "toast", message = $"朗读快捷键已设为 {spec.CanonicalText}", kind = "success" });
+        }
+        else if (!string.IsNullOrEmpty(_speakHotkeyError))
+        {
+            PostToUi(new { type = "toast", message = _speakHotkeyError, kind = "error" });
+        }
+    }
+
+    private void HandleBrowseTtsModel()
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "选择 MeloTTS (vits-melo-tts-zh_en) 模型文件夹",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = false
+        };
+
+        string currentPath = !string.IsNullOrWhiteSpace(_settings.TtsModelPath)
+            ? _settings.TtsModelPath
+            : _ttsService.GetStatus(_settings.TtsModelPath).ResolvedModelPath;
+        if (!string.IsNullOrWhiteSpace(currentPath) && Directory.Exists(currentPath))
+            dialog.SelectedPath = currentPath;
+
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
+        {
+            _settings.TtsModelPath = dialog.SelectedPath.Trim();
+            SaveAndBroadcastSettings();
+            var status = _ttsService.GetStatus(_settings.TtsModelPath);
+            PostToUi(new
+            {
+                type = "toast",
+                message = status.Available ? "MeloTTS 本地语音模型已就绪" : "所选目录未找到 model.onnx / tokens.txt / lexicon.txt",
+                kind = status.Available ? "success" : "error"
+            });
+        }
+    }
+
+    private void StopActiveSpeak()
+    {
+        _activeTtsCts?.Cancel();
+        _activeTtsCts?.Dispose();
+        _activeTtsCts = null;
+    }
+
+    private void HandleSpeak(JsonElement root)
+    {
+        StopActiveSpeak();
+
+        string text = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+        string target = root.TryGetProperty("target", out var tgtEl) ? (tgtEl.GetString() ?? "result") : "result";
+        long requestId = root.TryGetProperty("requestId", out var idEl) && idEl.TryGetInt64(out long parsed) ? parsed : 0;
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            PostToUi(new { type = "ttsSynthesisComplete", requestId, target });
+            return;
+        }
+
+        if (_settings.TtsEngine == "system")
+        {
+            PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, reason = "configured" });
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _activeTtsCts = cts;
+        var ct = cts.Token;
+        string modelPath = _settings.TtsModelPath;
+        double speed = _settings.TtsSpeed;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                bool synthesized = await _ttsService.SynthesizeStreamingAsync(
+                    text,
+                    modelPath,
+                    speed,
+                    (idx, total, wavBase64, sampleRate) =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                        {
+                            Dispatcher.BeginInvoke(() =>
+                            {
+                                if (!ct.IsCancellationRequested)
+                                {
+                                    PostToUi(new
+                                    {
+                                        type = "ttsChunk",
+                                        requestId,
+                                        target,
+                                        index = idx,
+                                        total,
+                                        wavBase64,
+                                        sampleRate
+                                    });
+                                }
+                            });
+                        }
+                        return Task.CompletedTask;
+                    },
+                    ct).ConfigureAwait(false);
+
+                if (ct.IsCancellationRequested)
+                    return;
+
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (ct.IsCancellationRequested) return;
+                    if (synthesized)
+                    {
+                        PostToUi(new { type = "ttsSynthesisComplete", requestId, target });
+                    }
+                    else
+                    {
+                        PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, reason = "missingModel" });
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Canceled by Stop or newer playback request
+            }
+            catch (Exception ex)
+            {
+                if (!ct.IsCancellationRequested)
+                {
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                        {
+                            PostToUi(new { type = "ttsError", requestId, target, message = $"本地语音合成失败：{ex.Message}" });
+                        }
+                    });
+                }
+            }
+        }, ct);
     }
 
     private async Task StartTranslationAsync(string text, string engineId, string sourceLang, string targetLang)
@@ -960,7 +1230,9 @@ public partial class MainWindow : Window
             settings = _settings,
             engines = _orchestrator.GetEngines(_settings),
             languages = LanguageHelper.Languages,
-            systemFonts = GetInstalledSystemFonts()
+            systemFonts = GetInstalledSystemFonts(),
+            ttsStatus = _ttsService.GetStatus(_settings.TtsModelPath),
+            speakHotkeyStatus = new { registered = _speakHotkeyRegistered, error = _speakHotkeyError }
         });
     }
 
@@ -972,7 +1244,9 @@ public partial class MainWindow : Window
         {
             type = "settingsUpdated",
             settings = _settings,
-            engines = _orchestrator.GetEngines(_settings)
+            engines = _orchestrator.GetEngines(_settings),
+            ttsStatus = _ttsService.GetStatus(_settings.TtsModelPath),
+            speakHotkeyStatus = new { registered = _speakHotkeyRegistered, error = _speakHotkeyError }
         });
     }
 
@@ -1062,6 +1336,8 @@ public partial class MainWindow : Window
         _appLifetimeCts.Dispose();
         _activeTranslationCts?.Cancel();
         _activeTranslationCts?.Dispose();
+        StopActiveSpeak();
+        _ttsService.Dispose();
         _ollamaService.Dispose();
         _captureService.Dispose();
         _trayService.Dispose();
@@ -1072,6 +1348,7 @@ public partial class MainWindow : Window
             NativeMethods.RemoveClipboardFormatListener(_hwnd);
             NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdCapture);
             NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdToggleMode);
+            NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdSpeak);
         }
         _hwndSource?.RemoveHook(WndProc);
     }

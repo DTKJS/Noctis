@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Noctis.Core.Input;
 using Noctis.Core.Security;
 
 namespace Noctis.Core.Settings;
@@ -69,6 +70,15 @@ public sealed class AppSettings
     public string SourceLanguage { get; set; } = "auto";
     public string TargetLanguage { get; set; } = "auto";
     public string ActiveEngineId { get; set; } = "bilibili";
+
+    /// <summary>"melo" | "system"</summary>
+    public string TtsEngine { get; set; } = "melo";
+    /// <summary>Optional custom directory for local MeloTTS (sherpa-onnx vits-melo-tts-zh_en) model files.</summary>
+    public string TtsModelPath { get; set; } = string.Empty;
+    /// <summary>TTS playback speed multiplier (0.7 to 1.5).</summary>
+    public double TtsSpeed { get; set; } = 1.0;
+    /// <summary>Global hotkey to play/stop reading the current translation (e.g. "Alt+S", empty to disable).</summary>
+    public string SpeakHotkey { get; set; } = "Alt+S";
 
     public WindowBounds PanelBounds { get; set; } = new() { Width = 420, Height = 640 };
     public WindowBounds MiniBounds { get; set; } = new() { Width = 560, Height = 124 };
@@ -192,6 +202,12 @@ public sealed class SettingsStore
         s.Theme = s.Theme is "dark" or "light" ? s.Theme : "dark";
         s.WindowMode = s.WindowMode is "panel" or "mini" ? s.WindowMode : "panel";
         s.DockSide = s.DockSide is "none" or "right" or "left" ? s.DockSide : "none";
+        s.TtsEngine = s.TtsEngine is "melo" or "system" ? s.TtsEngine : "melo";
+        s.TtsModelPath = (s.TtsModelPath ?? string.Empty).Trim();
+        s.TtsSpeed = double.IsFinite(s.TtsSpeed) ? Math.Clamp(Math.Round(s.TtsSpeed, 2), 0.7, 1.5) : 1.0;
+        s.SpeakHotkey = s.SpeakHotkey is null
+            ? "Alt+S"
+            : HotkeySpec.NormalizeOrDefault(s.SpeakHotkey, "Alt+S");
         s.PanelBounds ??= new WindowBounds { Width = 420, Height = 640 };
         s.MiniBounds ??= new WindowBounds { Width = 560, Height = 124 };
         SanitizeBounds(s.PanelBounds, 420, 640);

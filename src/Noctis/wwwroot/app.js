@@ -69,6 +69,10 @@
       sourceLanguage: 'auto',
       targetLanguage: 'auto',
       activeEngineId: 'bilibili',
+      ttsEngine: 'melo',
+      ttsModelPath: '',
+      ttsSpeed: 1.0,
+      speakHotkey: 'Alt+S',
       azure: { apiKey: '', region: 'global' },
       tencent: { secretId: '', secretKey: '', region: 'ap-beijing' },
       llmProviders: []
@@ -100,6 +104,26 @@
     currentTranslation: '',
     isLoading: false,
     draftProviders: [],
+    ttsStatus: {
+      available: false,
+      resolvedModelPath: '',
+      modelLabel: '检测中…',
+      message: '未检测到本地 MeloTTS 模型目录（vits-melo-tts-zh_en），将自动使用系统自带离线语音。'
+    },
+    speakHotkeyStatus: { registered: true, error: '' },
+    recordingSpeakHotkey: false,
+    tts: {
+      requestId: 0,
+      target: '',
+      status: 'idle', // 'idle' | 'loading' | 'playing'
+      synthesisDone: false,
+      audioCtx: null,
+      nextStartTime: 0,
+      activeSources: [],
+      pendingDecodes: 0,
+      decodeChain: Promise.resolve(),
+      notifiedFallback: false
+    },
     toastTimer: null,
     copyTimer: null
   };
@@ -126,6 +150,7 @@
     miniEngineMenu: $('miniEngineMenu'),
     btnMiniAutoSelect: $('btnMiniAutoSelect'),
     btnMiniClipboard: $('btnMiniClipboard'),
+    btnMiniSpeak: $('btnMiniSpeak'),
     btnMiniCopy: $('btnMiniCopy'),
     btnMiniExpand: $('btnMiniExpand'),
     btnMiniPin: $('btnMiniPin'),
@@ -151,6 +176,7 @@
     triggerChip: $('triggerChip'),
     pdfCleanedChip: $('pdfCleanedChip'),
     pdfChipText: $('pdfChipText'),
+    btnSpeakSource: $('btnSpeakSource'),
     btnEditSource: $('btnEditSource'),
     btnCollapseSource: $('btnCollapseSource'),
     btnClearSource: $('btnClearSource'),
@@ -175,6 +201,8 @@
     btnRetranslate: $('btnRetranslate'),
     btnCopyResult: $('btnCopyResult'),
     copyBtnText: $('copyBtnText'),
+    btnSpeakResult: $('btnSpeakResult'),
+    speakBtnText: $('speakBtnText'),
 
     settingsBackdrop: $('settingsBackdrop'),
     btnCloseSettings: $('btnCloseSettings'),
@@ -207,6 +235,21 @@
     fontSizeSlider: $('fontSizeSlider'),
     fontSizeValue: $('fontSizeValue'),
     chkMinimizeTray: $('chkMinimizeTray'),
+    ttsEngineSegmented: $('ttsEngineSegmented'),
+    ttsSpeedSlider: $('ttsSpeedSlider'),
+    ttsSpeedValue: $('ttsSpeedValue'),
+    speakHotkeyDesc: $('speakHotkeyDesc'),
+    btnRecordSpeakHotkey: $('btnRecordSpeakHotkey'),
+    speakHotkeyKeys: $('speakHotkeyKeys'),
+    btnClearSpeakHotkey: $('btnClearSpeakHotkey'),
+    overviewSpeakHotkeyKeys: $('overviewSpeakHotkeyKeys'),
+    ttsStatusTag: $('ttsStatusTag'),
+    ttsStatusDesc: $('ttsStatusDesc'),
+    ttsModelPathInput: $('ttsModelPathInput'),
+    btnBrowseTtsModel: $('btnBrowseTtsModel'),
+    btnTestTts: $('btnTestTts'),
+    btnSaveTtsPath: $('btnSaveTtsPath'),
+    btnResetTtsPath: $('btnResetTtsPath'),
     btnExitApp: $('btnExitApp'),
     toast: $('toast')
   };
@@ -398,6 +441,7 @@
     renderLanguageSelector();
     renderSettingsControls();
     renderPrivacyBadge();
+    renderTtsControls();
   }
 
   function renderPrivacyBadge() {
@@ -546,6 +590,332 @@
     el.fontTabBar.querySelectorAll('[data-font-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-font-tab') === state.activeFontTab);
     });
+
+    const ttsEngine = s.ttsEngine === 'system' ? 'system' : 'melo';
+    el.ttsEngineSegmented.querySelectorAll('button').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-tts-engine') === ttsEngine);
+    });
+    const speed = Number(s.ttsSpeed || 1.0);
+    el.ttsSpeedSlider.value = String(speed);
+    el.ttsSpeedValue.textContent = speed.toFixed(2);
+
+    const ts = state.ttsStatus || {};
+    if (ts.available) {
+      el.ttsStatusTag.textContent = '已就绪 · 纯离线';
+      el.ttsStatusTag.classList.remove('warn');
+      el.ttsStatusDesc.textContent = ts.message || 'MeloTTS 纯 CPU 推理已就绪（0 显存占用）。';
+    } else {
+      el.ttsStatusTag.textContent = '未安装模型';
+      el.ttsStatusTag.classList.add('warn');
+      el.ttsStatusDesc.textContent = ts.message || '未检测到本地 MeloTTS 模型，将自动回退系统离线语音。';
+    }
+
+    renderSpeakHotkey();
+  }
+
+  function formatHotkeyTokensHtml(hotkeyStr) {
+    const raw = (hotkeyStr || '').trim();
+    if (!raw) return '<span style="color:var(--muted-foreground)">未设置</span>';
+    return raw.split('+').filter(Boolean).map((t) => `<kbd>${escapeHtml(t)}</kbd>`).join('');
+  }
+
+  function renderSpeakHotkey() {
+    const hk = (state.settings.speakHotkey || '').trim();
+    const st = state.speakHotkeyStatus || {};
+
+    el.btnRecordSpeakHotkey.classList.toggle('recording', state.recordingSpeakHotkey);
+    el.btnRecordSpeakHotkey.classList.toggle('conflict', !state.recordingSpeakHotkey && Boolean(st.error));
+
+    if (state.recordingSpeakHotkey) {
+      el.speakHotkeyKeys.textContent = '请按下快捷键…';
+      el.speakHotkeyDesc.textContent = '直接按组合键（如 Alt+S、Ctrl+Shift+R 或 F8），按 Esc 取消';
+      el.speakHotkeyDesc.classList.remove('err-text');
+    } else {
+      el.speakHotkeyKeys.innerHTML = formatHotkeyTokensHtml(hk);
+      if (st.error) {
+        el.speakHotkeyDesc.textContent = st.error;
+        el.speakHotkeyDesc.classList.add('err-text');
+      } else {
+        el.speakHotkeyDesc.textContent = '按一次播放，再按停止（在 PDF / 浏览器中同样生效）';
+        el.speakHotkeyDesc.classList.remove('err-text');
+      }
+    }
+
+    el.btnClearSpeakHotkey.classList.toggle('hidden', !hk && !state.recordingSpeakHotkey);
+    el.overviewSpeakHotkeyKeys.innerHTML = formatHotkeyTokensHtml(hk);
+    el.btnSpeakResult.setAttribute(
+      'data-tip',
+      hk ? `纯离线朗读译文 (${hk})` : '纯离线朗读译文（支持中英混读）'
+    );
+  }
+
+  function startRecordingSpeakHotkey() {
+    state.recordingSpeakHotkey = true;
+    postHost({ type: 'setRecordingHotkey', active: true });
+    renderSpeakHotkey();
+  }
+
+  function stopRecordingSpeakHotkey() {
+    if (!state.recordingSpeakHotkey) return;
+    state.recordingSpeakHotkey = false;
+    postHost({ type: 'setRecordingHotkey', active: false });
+    renderSpeakHotkey();
+  }
+
+  function mapEventCodeToKeyToken(e) {
+    const code = e.code || '';
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+
+    const codeMap = {
+      Space: 'Space',
+      Enter: 'Enter',
+      Tab: 'Tab',
+      Backspace: 'Backspace',
+      Insert: 'Insert',
+      Delete: 'Delete',
+      Home: 'Home',
+      End: 'End',
+      PageUp: 'PageUp',
+      PageDown: 'PageDown',
+      ArrowUp: 'Up',
+      ArrowDown: 'Down',
+      ArrowLeft: 'Left',
+      ArrowRight: 'Right',
+      Backquote: '`',
+      Minus: '-',
+      Equal: '=',
+      BracketLeft: '[',
+      BracketRight: ']',
+      Backslash: '\\',
+      Semicolon: ';',
+      Quote: "'",
+      Comma: ',',
+      Period: '.',
+      Slash: '/'
+    };
+    return codeMap[code] || '';
+  }
+
+  function handleHotkeySpeakTrigger() {
+    if (state.tts.status !== 'idle') {
+      stopSpeak(true);
+      return;
+    }
+    if (state.currentTranslation && state.currentTranslation.trim()) {
+      startSpeak('result', state.currentTranslation);
+    } else if (state.currentSourceText && state.currentSourceText.trim()) {
+      startSpeak('source', state.currentSourceText);
+    } else {
+      showToast('当前还没有可朗读的译文', 'info');
+    }
+  }
+
+  // =========================================================================
+  // Pure-Offline Speech Synthesis & Gapless Web Audio Streaming Queue
+  // =========================================================================
+
+  function renderTtsControls() {
+    const active = state.tts.status !== 'idle';
+    const tgt = state.tts.target;
+
+    const isResult = active && tgt === 'result';
+    el.btnSpeakResult.classList.toggle('speaking', isResult);
+    el.speakBtnText.textContent = isResult
+      ? (state.tts.status === 'loading' ? '准备中…' : '停止')
+      : '朗读';
+
+    const isSource = active && tgt === 'source';
+    el.btnSpeakSource.classList.toggle('speaking', isSource);
+    el.btnSpeakSource.textContent = isSource
+      ? (state.tts.status === 'loading' ? '准备中…' : '停止')
+      : '朗读';
+
+    el.btnMiniSpeak.classList.toggle('speaking', isResult);
+
+    const isTest = active && tgt === 'test';
+    el.btnTestTts.classList.toggle('speaking', isTest);
+    el.btnTestTts.textContent = isTest
+      ? (state.tts.status === 'loading' ? '合成中…' : '停止试听')
+      : '中英混读试听';
+  }
+
+  function ensureAudioContext() {
+    if (!state.tts.audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      state.tts.audioCtx = new Ctx();
+    }
+    if (state.tts.audioCtx.state === 'suspended') {
+      state.tts.audioCtx.resume().catch(() => {});
+    }
+    return state.tts.audioCtx;
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function maybeFinishTts(reqId) {
+    if (reqId !== state.tts.requestId) return;
+    if (state.tts.synthesisDone && state.tts.pendingDecodes === 0 && state.tts.activeSources.length === 0) {
+      state.tts.status = 'idle';
+      state.tts.target = '';
+      state.tts.nextStartTime = 0;
+      renderTtsControls();
+    }
+  }
+
+  function stopSpeak(notifyHost = true) {
+    state.tts.requestId++;
+    state.tts.status = 'idle';
+    state.tts.target = '';
+    state.tts.synthesisDone = false;
+    state.tts.nextStartTime = 0;
+    state.tts.pendingDecodes = 0;
+
+    for (const src of state.tts.activeSources) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {}
+    }
+    state.tts.activeSources = [];
+
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+
+    if (notifyHost && hasHost) {
+      postHost({ type: 'stopSpeak' });
+    }
+    renderTtsControls();
+  }
+
+  function startSpeak(target, rawText) {
+    const text = (rawText || '').trim();
+    if (!text) return;
+
+    // Clicking the active speaker button again stops playback
+    if (state.tts.status !== 'idle' && state.tts.target === target) {
+      stopSpeak(true);
+      return;
+    }
+
+    stopSpeak(true);
+    const reqId = state.tts.requestId;
+    state.tts.target = target;
+    state.tts.status = 'loading';
+    state.tts.synthesisDone = false;
+    state.tts.nextStartTime = 0;
+    renderTtsControls();
+
+    if (hasHost && state.settings.ttsEngine !== 'system') {
+      ensureAudioContext();
+      postHost({ type: 'speak', requestId: reqId, target, text });
+    } else {
+      speakWithSystemFallback(reqId, target, text, 'configured');
+    }
+  }
+
+  function handleTtsChunk(msg) {
+    if (msg.requestId !== state.tts.requestId) return;
+    state.tts.pendingDecodes++;
+    const reqId = msg.requestId;
+    const b64 = msg.wavBase64;
+
+    state.tts.decodeChain = state.tts.decodeChain.then(async () => {
+      if (reqId !== state.tts.requestId) {
+        state.tts.pendingDecodes = Math.max(0, state.tts.pendingDecodes - 1);
+        return;
+      }
+      try {
+        const ctx = ensureAudioContext();
+        const audioBuffer = await ctx.decodeAudioData(base64ToArrayBuffer(b64));
+        if (reqId !== state.tts.requestId) return;
+
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(ctx.destination);
+
+        const now = ctx.currentTime;
+        const startAt = Math.max(now + 0.02, state.tts.nextStartTime || 0);
+        state.tts.nextStartTime = startAt + audioBuffer.duration;
+        state.tts.status = 'playing';
+        state.tts.activeSources.push(source);
+        renderTtsControls();
+
+        source.onended = () => {
+          state.tts.activeSources = state.tts.activeSources.filter((s) => s !== source);
+          maybeFinishTts(reqId);
+        };
+        source.start(startAt);
+      } catch (err) {
+        if (reqId === state.tts.requestId) {
+          stopSpeak(true);
+          showToast('音频播放失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+        }
+      } finally {
+        state.tts.pendingDecodes = Math.max(0, state.tts.pendingDecodes - 1);
+        maybeFinishTts(reqId);
+      }
+    });
+  }
+
+  function speakWithSystemFallback(reqId, target, text, reason) {
+    if (reqId !== state.tts.requestId) return;
+    if (!window.speechSynthesis) {
+      stopSpeak(false);
+      showToast('当前环境不支持系统语音朗读', 'error');
+      return;
+    }
+
+    if (reason === 'missingModel' && !state.tts.notifiedFallback) {
+      state.tts.notifiedFallback = true;
+      showToast('未检测到 MeloTTS 模型，已自动切换系统离线语音', 'info');
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const hasCjk = /[\u4e00-\u9fff]/.test(text);
+      utter.lang = hasCjk ? 'zh-CN' : 'en-US';
+      utter.rate = Math.min(1.5, Math.max(0.7, Number(state.settings.ttsSpeed || 1.0)));
+
+      const voices = window.speechSynthesis.getVoices() || [];
+      const prefix = hasCjk ? 'zh' : 'en';
+      const localMatch = voices.find((v) => v.localService && v.lang && v.lang.toLowerCase().startsWith(prefix))
+        || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+      if (localMatch) utter.voice = localMatch;
+
+      utter.onstart = () => {
+        if (reqId !== state.tts.requestId) return;
+        state.tts.status = 'playing';
+        renderTtsControls();
+      };
+      utter.onend = () => {
+        if (reqId !== state.tts.requestId) return;
+        state.tts.status = 'idle';
+        state.tts.target = '';
+        renderTtsControls();
+      };
+      utter.onerror = () => {
+        if (reqId !== state.tts.requestId) return;
+        state.tts.status = 'idle';
+        state.tts.target = '';
+        renderTtsControls();
+      };
+
+      state.tts.status = 'playing';
+      renderTtsControls();
+      window.speechSynthesis.speak(utter);
+    } catch {
+      stopSpeak(false);
+    }
   }
 
   function renderProviderList() {
@@ -781,6 +1151,7 @@
   }
 
   function clearResult() {
+    stopSpeak(true);
     state.isLoading = false;
     state.currentTranslation = '';
     state.currentSourceText = '';
@@ -867,6 +1238,8 @@
     el.tencentRegionInput.value = (state.settings.tencent && state.settings.tencent.region) || 'ap-beijing';
     el.tencentTestMsg.classList.add('hidden');
 
+    el.ttsModelPathInput.value = state.settings.ttsModelPath || (state.ttsStatus && state.ttsStatus.resolvedModelPath) || '';
+
     renderFontList();
     renderProviderList();
     renderSettingsControls();
@@ -874,6 +1247,7 @@
   }
 
   function closeSettings() {
+    stopRecordingSpeakHotkey();
     el.settingsBackdrop.classList.add('hidden');
   }
 
@@ -1026,6 +1400,9 @@
   });
 
   // Response Action Controls
+  el.btnSpeakSource.addEventListener('click', () => startSpeak('source', state.currentSourceText));
+  el.btnSpeakResult.addEventListener('click', () => startSpeak('result', state.currentTranslation));
+  el.btnMiniSpeak.addEventListener('click', () => startSpeak('result', state.currentTranslation));
   el.btnClearSource.addEventListener('click', clearResult);
   el.btnFontDown.addEventListener('click', () => updateSettings({ fontSize: Math.max(12, state.settings.fontSize - 1) }));
   el.btnFontUp.addEventListener('click', () => updateSettings({ fontSize: Math.min(24, state.settings.fontSize + 1) }));
@@ -1101,6 +1478,56 @@
 
   el.chkPrivacyLock.addEventListener('change', () => {
     updateSettings({ privacyLockEnabled: el.chkPrivacyLock.checked });
+  });
+
+  // Settings — Pure-Offline TTS Controls
+  el.ttsEngineSegmented.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const engine = btn.getAttribute('data-tts-engine') || 'melo';
+      state.tts.notifiedFallback = false;
+      updateSettings({ ttsEngine: engine });
+    });
+  });
+
+  el.ttsSpeedSlider.addEventListener('input', () => {
+    const speed = Number(el.ttsSpeedSlider.value);
+    el.ttsSpeedValue.textContent = speed.toFixed(2);
+    updateSettings({ ttsSpeed: speed });
+  });
+
+  el.btnBrowseTtsModel.addEventListener('click', () => {
+    postHost({ type: 'browseTtsModel' });
+  });
+
+  el.btnSaveTtsPath.addEventListener('click', () => {
+    const path = el.ttsModelPathInput.value.trim();
+    state.tts.notifiedFallback = false;
+    updateSettings({ ttsModelPath: path });
+    showToast('已更新本地语音模型路径', 'success');
+  });
+
+  el.btnResetTtsPath.addEventListener('click', () => {
+    el.ttsModelPathInput.value = '';
+    state.tts.notifiedFallback = false;
+    updateSettings({ ttsModelPath: '' });
+    showToast('已恢复自动查找本地语音模型', 'info');
+  });
+
+  el.btnTestTts.addEventListener('click', () => {
+    startSpeak('test', '我们提出了一种全新的 Transformer 架构，能够在长程科学基准测试中显著提升建模精度。');
+  });
+
+  el.btnRecordSpeakHotkey.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.recordingSpeakHotkey) stopRecordingSpeakHotkey();
+    else startRecordingSpeakHotkey();
+  });
+
+  el.btnClearSpeakHotkey.addEventListener('click', () => {
+    state.recordingSpeakHotkey = false;
+    state.settings.speakHotkey = '';
+    postHost({ type: 'setSpeakHotkey', hotkey: '' });
+    renderSpeakHotkey();
   });
 
   // Azure Official Actions
@@ -1197,6 +1624,50 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (state.recordingSpeakHotkey) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === 'Escape') {
+        stopRecordingSpeakHotkey();
+        return;
+      }
+
+      if (e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift' || e.key === 'Meta') {
+        return;
+      }
+
+      const keyToken = mapEventCodeToKeyToken(e);
+      if (!keyToken) {
+        showToast('不支持该按键，请使用字母、数字或 F1–F12', 'error');
+        return;
+      }
+
+      const isFuncKey = /^F([1-9]|1[0-2])$/.test(keyToken);
+      const parts = [];
+      if (e.ctrlKey) parts.push('Ctrl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('Win');
+
+      if (parts.length === 0 && !isFuncKey) {
+        showToast('全局快捷键需搭配 Alt / Ctrl / Shift，或直接按 F1–F12', 'error');
+        return;
+      }
+
+      parts.push(keyToken);
+      const combo = parts.join('+');
+      state.recordingSpeakHotkey = false;
+      state.settings.speakHotkey = combo;
+      if (hasHost) {
+        postHost({ type: 'setSpeakHotkey', hotkey: combo });
+      } else {
+        showToast(`朗读快捷键已设为 ${combo}`, 'success');
+      }
+      renderSpeakHotkey();
+      return;
+    }
+
     if (e.key === 'Escape') {
       if (!el.settingsBackdrop.classList.contains('hidden')) closeSettings();
       else closePopovers();
@@ -1221,13 +1692,48 @@
           if (msg.engines) state.engines = msg.engines;
           if (msg.languages) state.languages = msg.languages;
           if (Array.isArray(msg.systemFonts)) state.systemFonts = msg.systemFonts;
+          if (msg.ttsStatus) state.ttsStatus = msg.ttsStatus;
+          if (msg.speakHotkeyStatus) state.speakHotkeyStatus = msg.speakHotkeyStatus;
           renderAll();
           break;
 
         case 'settingsUpdated':
           if (msg.settings) state.settings = msg.settings;
           if (msg.engines) state.engines = msg.engines;
+          if (msg.ttsStatus) {
+            state.ttsStatus = msg.ttsStatus;
+            if (!el.settingsBackdrop.classList.contains('hidden')) {
+              el.ttsModelPathInput.value = state.settings.ttsModelPath || state.ttsStatus.resolvedModelPath || '';
+            }
+          }
+          if (msg.speakHotkeyStatus) state.speakHotkeyStatus = msg.speakHotkeyStatus;
           renderAll();
+          break;
+
+        case 'hotkeySpeak':
+          handleHotkeySpeakTrigger();
+          break;
+
+        case 'ttsChunk':
+          handleTtsChunk(msg);
+          break;
+
+        case 'ttsSynthesisComplete':
+          if (msg.requestId === state.tts.requestId) {
+            state.tts.synthesisDone = true;
+            maybeFinishTts(msg.requestId);
+          }
+          break;
+
+        case 'ttsFallbackSystem':
+          speakWithSystemFallback(msg.requestId, msg.target, msg.text, msg.reason);
+          break;
+
+        case 'ttsError':
+          if (msg.requestId === state.tts.requestId) {
+            stopSpeak(false);
+            showToast(msg.message || '朗读失败', 'error');
+          }
           break;
 
         case 'windowStateChanged':

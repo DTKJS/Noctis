@@ -1,3 +1,4 @@
+using Noctis.Core.Input;
 using Noctis.Core.Security;
 using Noctis.Core.Settings;
 using Noctis.Core.Text;
@@ -251,6 +252,35 @@ Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering
     {
         if (File.Exists(tempFile)) File.Delete(tempFile);
     }
+});
+
+Run("TtsTextSplitter cleans markdown and splits mixed ZH/EN paragraphs cleanly", () =>
+{
+    var chunks = TtsTextSplitter.Split("We propose **Transformer** architecture. 我们提出了一种全新的架构！详见 https://example.com/paper 。\n第二段继续验证分句效果。");
+    AssertTrue(chunks.Count >= 2, "Expected multiple speakable chunks");
+    AssertTrue(chunks.All(c => !c.Contains("**") && !c.Contains("https://")), "Markdown and URLs should be stripped");
+    AssertTrue(chunks.Any(c => c.Contains("Transformer")), "English technical term must be preserved");
+    AssertTrue(chunks.Any(c => c.Contains("第二段")), "Second paragraph must be preserved");
+});
+
+Run("HotkeySpec parses modifiers, function keys, and rejects bare letters", () =>
+{
+    AssertTrue(HotkeySpec.TryParse("alt+s", out var s1, out _), "Alt+S should parse");
+    AssertEqual("Alt+S", s1.CanonicalText);
+    AssertEqual(HotkeySpec.ModAlt, s1.Modifiers);
+    AssertEqual(0x53u, s1.VirtualKey);
+
+    AssertTrue(HotkeySpec.TryParse("shift+ctrl+space", out var s2, out _), "Ctrl+Shift+Space should parse");
+    AssertEqual("Ctrl+Shift+Space", s2.CanonicalText);
+    AssertEqual(HotkeySpec.ModControl | HotkeySpec.ModShift, s2.Modifiers);
+    AssertEqual(0x20u, s2.VirtualKey);
+
+    AssertTrue(HotkeySpec.TryParse("f8", out var s3, out _), "Bare F8 should parse");
+    AssertEqual("F8", s3.CanonicalText);
+    AssertEqual(0u, s3.Modifiers);
+
+    AssertTrue(!HotkeySpec.TryParse("S", out _, out _), "Bare letter S must be rejected");
+    AssertEqual("", HotkeySpec.NormalizeOrDefault("", "Alt+S"), "Empty string disables hotkey");
 });
 
 Console.WriteLine($"\nResult: {passed} passed, {failed} failed.");

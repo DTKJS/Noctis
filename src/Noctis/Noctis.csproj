@@ -11,7 +11,7 @@
     <LangVersion>latest</LangVersion>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\noctis.ico</ApplicationIcon>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Product>Noctis Translator</Product>
     <Description>Antigravity-inspired dark desktop translator for reading academic papers</Description>
   </PropertyGroup>
@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
   </ItemGroup>
 
   <!-- Embed UI assets directly inside Noctis.exe so single-file exe needs zero external folders -->
