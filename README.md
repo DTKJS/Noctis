@@ -40,4 +40,6 @@ dotnet run --project src/Noctis/Noctis.csproj
 
 ## License
 
-[MIT](LICENSE)
+[PolyForm Noncommercial License 1.0.0](LICENSE) — 允许个人学习、学术科研、教育与非商业用途免费使用、修改及分发，**禁止用于任何商业用途**（商业授权请联系作者）。
+
+`Required Notice: Copyright (c) 2026 DTKJS (https://github.com/DTKJS/Noctis)`
