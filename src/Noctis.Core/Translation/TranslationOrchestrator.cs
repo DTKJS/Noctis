@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Noctis.Core.Settings;
+using Noctis.Core.Terminology;
 using Noctis.Core.Text;
 
 namespace Noctis.Core.Translation;
@@ -10,6 +11,7 @@ public sealed class TranslationOrchestrator : IDisposable
     private readonly BilibiliIndexEngine _bilibili;
     private readonly BingTranslationEngine _bing;
     private readonly GoogleTranslationEngine _google;
+    private readonly AiTerminologyService _terminologyAi;
 
     public TranslationOrchestrator(HttpClient? httpClient = null)
     {
@@ -34,6 +36,7 @@ public sealed class TranslationOrchestrator : IDisposable
         _bilibili = new BilibiliIndexEngine(_http);
         _bing = new BingTranslationEngine(_http);
         _google = new GoogleTranslationEngine(_http);
+        _terminologyAi = new AiTerminologyService(_http);
     }
 
     public IReadOnlyList<EngineDescriptor> GetEngines(AppSettings settings)
@@ -105,11 +108,13 @@ public sealed class TranslationOrchestrator : IDisposable
             throw new InvalidOperationException("已开启「未发表论文隐私保护锁」，已自动拦截公共免费接口。请切换至 Azure 官方无痕通道或自有 API / 本地模型。");
         }
 
-        ITranslationEngine engine = ResolveEngine(request.EngineId, settings);
         string resolvedTarget = LanguageHelper.ResolveTargetLanguage(
             request.Text,
             request.SourceLanguage,
             request.TargetLanguage);
+
+        var glossaryCtx = GlossaryEngine.BuildContext(request.Text, settings, resolvedTarget);
+        var (engine, glossaryApplied) = ResolveEngine(request.EngineId, settings, glossaryCtx);
 
         var sw = Stopwatch.StartNew();
         try
@@ -128,7 +133,8 @@ public sealed class TranslationOrchestrator : IDisposable
                 engine.Name,
                 detected,
                 resolvedTarget,
-                sw.ElapsedMilliseconds);
+                sw.ElapsedMilliseconds,
+                glossaryApplied ? glossaryCtx.MatchedTerms : []);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -164,35 +170,51 @@ public sealed class TranslationOrchestrator : IDisposable
         return await engine.TestConnectionAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private ITranslationEngine ResolveEngine(string engineId, AppSettings settings)
+    public Task<List<GlossaryEntry>> ExtractTermsAsync(string inputText, AppSettings settings, CancellationToken cancellationToken)
+    {
+        return _terminologyAi.ExtractTermsAsync(inputText, settings, cancellationToken);
+    }
+
+    public Task<string> TestTerminologyAiAsync(string baseUrl, string apiKey, string model, CancellationToken cancellationToken)
+    {
+        return _terminologyAi.TestConnectionAsync(baseUrl, apiKey, model, cancellationToken);
+    }
+
+    private (ITranslationEngine Engine, bool GlossaryApplied) ResolveEngine(
+        string engineId,
+        AppSettings settings,
+        TranslationGlossaryContext glossaryCtx)
     {
         if (string.Equals(engineId, "azure", StringComparison.OrdinalIgnoreCase))
-            return new AzureTranslatorEngine(_http, settings.Azure);
+            return (new AzureTranslatorEngine(_http, settings.Azure, glossaryCtx), glossaryCtx.HasTerms);
         if (string.Equals(engineId, "tencent", StringComparison.OrdinalIgnoreCase))
-            return new TencentTmtEngine(_http, settings.Tencent);
+            return (new TencentTmtEngine(_http, settings.Tencent), false);
         if (string.Equals(engineId, "bilibili", StringComparison.OrdinalIgnoreCase))
-            return _bilibili;
+            return (_bilibili, false);
         if (string.Equals(engineId, "bing", StringComparison.OrdinalIgnoreCase))
-            return _bing;
+            return (_bing, false);
         if (string.Equals(engineId, "google", StringComparison.OrdinalIgnoreCase))
-            return _google;
+            return (_google, false);
 
         var provider = settings.LlmProviders.FirstOrDefault(
             p => string.Equals(p.Id, engineId, StringComparison.Ordinal));
 
         if (provider is not null)
-            return new OpenAiCompatibleEngine(_http, provider);
+        {
+            bool supportsGlossary = !OpenAiCompatibleEngine.IsTranslateGemmaModel(provider.Model);
+            return (new OpenAiCompatibleEngine(_http, provider, glossaryCtx), supportsGlossary && glossaryCtx.HasTerms);
+        }
 
         if (settings.Azure.IsConfigured)
-            return new AzureTranslatorEngine(_http, settings.Azure);
+            return (new AzureTranslatorEngine(_http, settings.Azure, glossaryCtx), glossaryCtx.HasTerms);
 
         if (settings.Tencent.IsConfigured)
-            return new TencentTmtEngine(_http, settings.Tencent);
+            return (new TencentTmtEngine(_http, settings.Tencent), false);
 
         if (settings.PrivacyLockEnabled)
             throw new InvalidOperationException("隐私保护锁已开启，但尚未配置 Azure / 腾讯云官方密钥或自定义 AI 模型。");
 
-        return _bilibili;
+        return (_bilibili, false);
     }
 
     public void Dispose() => _http.Dispose();

@@ -224,6 +224,7 @@
               <span class="meta-lang hidden" id="metaLang">EN → ZH</span>
               <span class="meta-sep hidden" id="metaSep2">·</span>
               <span class="meta-time hidden" id="metaTime">0.32s</span>
+              <span class="glossary-hit-pill hidden" id="metaGlossary" data-tip="">命中术语</span>
             </div>
 
             <div class="response-body">
@@ -246,6 +247,13 @@
                   <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
                 </svg>
                 <span id="speakBtnText">朗读</span>
+              </button>
+              <button class="action-pill" id="btnExtractTerms" type="button" data-tip="用 AI 自动提取本段专业术语并写入术语库">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                </svg>
+                <span id="extractBtnText">提术语</span>
               </button>
               <button class="circle-btn-sm" id="btnRetranslate" data-tip="重新翻译" type="button">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -326,26 +334,75 @@
     <!-- Floating Popover Menu for Mini Mode -->
     <div class="popover-menu mini-engine-menu" id="miniEngineMenu"></div>
 
-    <!-- ==================== SETTINGS DRAWER ==================== -->
+    <!-- ==================== SETTINGS DRAWER (Left Sidebar + Tab Panes) ==================== -->
     <div class="drawer-backdrop hidden" id="settingsBackdrop">
       <aside class="settings-drawer" id="settingsDrawer" role="dialog" aria-label="设置">
-        <div class="drawer-header">
-          <div>
-            <h2 class="drawer-title">正文字体与翻译接口</h2>
-            <p class="drawer-subtitle">界面保持系统原生字体，正文支持中英独立选字</p>
+        <nav class="settings-nav" id="settingsNav" aria-label="设置分类">
+          <div class="settings-nav-header">设置</div>
+          <div class="settings-nav-list">
+            <button class="settings-nav-item active" data-settings-tab="appearance" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 7 4 4 20 4 20 7"/>
+                <line x1="9" y1="20" x2="15" y2="20"/>
+                <line x1="12" y1="4" x2="12" y2="20"/>
+              </svg>
+              <span>外观字体</span>
+            </button>
+            <button class="settings-nav-item" data-settings-tab="engines" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+              <span>翻译引擎</span>
+            </button>
+            <button class="settings-nav-item" data-settings-tab="glossary" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              </svg>
+              <span>领域术语</span>
+            </button>
+            <button class="settings-nav-item" data-settings-tab="speech" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+              </svg>
+              <span>朗读语音</span>
+            </button>
+            <button class="settings-nav-item" data-settings-tab="shortcuts" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>
+              </svg>
+              <span>快捷键</span>
+            </button>
           </div>
-          <button class="circle-btn" id="btnCloseSettings" type="button" aria-label="关闭设置">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <line x1="6" y1="6" x2="18" y2="18"/>
-              <line x1="18" y1="6" x2="6" y2="18"/>
-            </svg>
-          </button>
-        </div>
+          <div class="settings-nav-footer">
+            <button class="danger-ghost-btn nav-exit-btn" id="btnExitApp" type="button">退出程序</button>
+          </div>
+        </nav>
 
-        <div class="drawer-body">
-          <!-- Section 1: Separate Chinese & English Body Font Picker -->
-          <section class="settings-section">
-            <div class="section-title">正文字体与显示（UI 始终保持系统默认字体）</div>
+        <div class="settings-main">
+          <div class="drawer-header">
+            <div class="drawer-header-text">
+              <h2 class="drawer-title" id="settingsPaneTitle">外观与字体</h2>
+              <p class="drawer-subtitle" id="settingsPaneSubtitle">界面保持系统原生字体，正文支持中英独立选字</p>
+            </div>
+            <button class="circle-btn" id="btnCloseSettings" type="button" aria-label="关闭设置">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="6" y1="6" x2="18" y2="18"/>
+                <line x1="18" y1="6" x2="6" y2="18"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="drawer-body" id="drawerBody">
+            <!-- TAB 1: Appearance & Fonts -->
+            <div class="settings-pane" data-settings-pane="appearance">
+              <section class="settings-section">
+                <div class="section-title">正文字体（UI 始终保持系统默认字体）</div>
 
             <div class="font-card">
               <div class="font-card-head">
@@ -427,17 +484,21 @@
               </label>
             </div>
           </section>
+            </div>
 
-          <!-- Section 1.5: Pure-Offline Local Speech Synthesis (MeloTTS CPU) -->
+            <!-- TAB 4: Speech Synthesis -->
+            <div class="settings-pane hidden" data-settings-pane="speech">
+          <!-- Section 1.5: Speech Synthesis (Azure Xiaoxiao + Pure-Offline MeloTTS CPU) -->
           <section class="settings-section">
-            <div class="section-title">朗读语音 · 纯离线（0 显存占用）</div>
+            <div class="section-title">朗读引擎与音色（纯内存播放，不写硬盘）</div>
 
             <div class="setting-row">
               <div>
                 <div class="setting-name">朗读引擎</div>
-                <div class="setting-desc">本地纯 CPU 合成，绝不上传未发表论文</div>
+                <div class="setting-desc">音频全程纯内存播放，不写硬盘临时文件</div>
               </div>
               <div class="segmented" id="ttsEngineSegmented">
+                <button data-tts-engine="azure" type="button">Azure 晓晓</button>
                 <button data-tts-engine="melo" type="button">MeloTTS</button>
                 <button data-tts-engine="system" type="button">系统语音</button>
               </div>
@@ -464,6 +525,47 @@
               </div>
             </div>
 
+            <!-- Azure Speech Official Card -->
+            <div class="provider-card hidden" id="azureSpeechCard">
+              <div class="provider-card-head">
+                <div class="provider-card-title">
+                  <span class="engine-dot official"></span>
+                  <span>Azure Speech 神经语音</span>
+                </div>
+                <span class="safe-tag">官方免费 F0 · 50万字/月</span>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>音色与风格</label>
+                  <select id="azureSpeechVoiceSelect">
+                    <option value="zh-CN-XiaoxiaoMultilingualNeural|default">晓晓 · 多语言（中英混读最自然，推荐）</option>
+                    <option value="zh-CN-XiaoxiaoNeural|newscast">晓晓 · 新闻播报（最像 AI 日报视频）</option>
+                    <option value="zh-CN-XiaoxiaoNeural|default">晓晓 · 标准自然</option>
+                    <option value="zh-CN-XiaochenMultilingualNeural|default">晓辰 · 知性播报（中英混读）</option>
+                    <option value="zh-CN-YunxiNeural|default">云希 · 沉稳男声</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>语音密钥 (KEY 1，来自 Azure「语音 / Speech」资源)</label>
+                  <input type="password" id="azureSpeechKeyInput" placeholder="Azure 门户「语音」资源的 KEY 1（DPAPI 加密保存）" />
+                </div>
+                <div class="field">
+                  <label>位置 / 区域 (Region，需填具体区域如 eastasia、southeastasia、eastus)</label>
+                  <input type="text" id="azureSpeechRegionInput" placeholder="eastasia" />
+                </div>
+              </div>
+              <div class="provider-test-msg hidden" id="azureSpeechTestMsg"></div>
+              <div class="provider-actions">
+                <div class="provider-actions-left">
+                  <button class="capsule-btn capsule-btn-sm" id="btnTestAzureSpeech" type="button">测试连接</button>
+                  <button class="capsule-btn capsule-btn-sm" id="btnTestAzureSpeak" type="button">试听晓晓</button>
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnSaveUseAzureSpeech" type="button">保存并启用</button>
+                </div>
+                <button class="text-btn" id="btnClearAzureSpeech" type="button">清除密钥</button>
+              </div>
+            </div>
+
+            <!-- Local MeloTTS Model Card -->
             <div class="provider-card" id="meloModelCard">
               <div class="provider-card-head">
                 <div class="provider-card-title">
@@ -472,7 +574,7 @@
                 </div>
                 <span class="safe-tag" id="ttsStatusTag">检测中…</span>
               </div>
-              <div class="setting-desc" id="ttsStatusDesc">纯 CPU 推理（vits-melo-tts-zh_en），未安装时自动回退系统离线语音。</div>
+              <div class="setting-desc" id="ttsStatusDesc">纯 CPU 推理（vits-melo-tts-zh_en），0 显存占用，未安装时自动回退系统离线语音。</div>
               <div class="field">
                 <label>模型目录（留空则自动查找 NoctisTTS\vits-melo-tts-zh_en）</label>
                 <div class="path-row">
@@ -489,7 +591,142 @@
               </div>
             </div>
           </section>
+            </div>
 
+            <!-- TAB 3: Domain & Terminology Glossary -->
+            <div class="settings-pane hidden" data-settings-pane="glossary">
+          <!-- Section 1.8: Engineering / HVAC Domain & AI Terminology Glossary -->
+          <section class="settings-section">
+            <div class="section-title">学科领域与专业术语库 · AI 自动整理</div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">学科领域锚定</div>
+                <div class="setting-desc">告诉大模型论文所属专业，避免多义词误译</div>
+              </div>
+              <select id="translationDomainSelect" class="compact-select">
+                <option value="general">通用学术</option>
+                <option value="hvac">暖通与建筑环境 (HVAC)</option>
+                <option value="thermal">能源动力 / 传热 / CFD</option>
+                <option value="custom">自定义学科</option>
+              </select>
+            </div>
+
+            <div class="provider-card hidden" id="customDomainWrap">
+              <div class="field">
+                <label>自定义学科背景描述（中英文皆可）</label>
+                <input type="text" id="customDomainInput" placeholder="例如：暖通空调、地源热泵、建筑节能与控制优化" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">启用术语表自动干预</div>
+                <div class="setting-desc">自动按句命中并注入混元 7B / 大模型与 Azure 动态词典</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chkGlossaryEnabled" checked />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <!-- AI Terminology Extractor API Card -->
+            <div class="provider-card">
+              <div class="provider-card-head">
+                <div class="provider-card-title">
+                  <span class="engine-dot llm"></span>
+                  <span>AI 术语整理 API（自动提取入库）</span>
+                </div>
+                <span class="safe-tag">OpenAI 兼容</span>
+              </div>
+              <div class="preset-row" id="termAiPresetRow">
+                <button class="preset-chip" data-term-preset="deepseek" type="button">DeepSeek</button>
+                <button class="preset-chip" data-term-preset="openai" type="button">OpenAI</button>
+                <button class="preset-chip" data-term-preset="gemini" type="button">Gemini</button>
+                <button class="preset-chip" data-term-preset="siliconflow" type="button">硅基流动</button>
+                <button class="preset-chip" data-term-preset="ollama" type="button">本地 Ollama</button>
+              </div>
+              <div class="field-grid">
+                <div class="field-row-2">
+                  <div class="field">
+                    <label>模型名称 (Model)</label>
+                    <input type="text" id="termAiModelInput" placeholder="deepseek-chat" />
+                  </div>
+                  <div class="field">
+                    <label>API Key（本地 Ollama 可留空）</label>
+                    <input type="password" id="termAiKeyInput" placeholder="sk-...（DPAPI 加密）" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>API 地址 (Base URL)</label>
+                  <input type="text" id="termAiUrlInput" placeholder="https://api.deepseek.com/v1" />
+                </div>
+              </div>
+              <div class="provider-test-msg hidden" id="termAiTestMsg"></div>
+              <div class="provider-actions">
+                <div class="provider-actions-left">
+                  <button class="capsule-btn capsule-btn-sm" id="btnTestTermAi" type="button">测试连接</button>
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnSaveTermAi" type="button">保存接口</button>
+                </div>
+              </div>
+
+              <div class="glossary-divider"></div>
+
+              <div class="field">
+                <label>粘贴论文片段或输入研究主题，让 AI 自动整理术语并写入词库</label>
+                <textarea id="termExtractInput" rows="3" placeholder="粘贴一段英文/中文论文摘要，或直接输入主题（如：暖通空调 变风量VAV系统 冷水机组群控 地源热泵）…"></textarea>
+              </div>
+              <div class="provider-test-msg hidden" id="termExtractMsg"></div>
+              <div class="provider-actions">
+                <div class="provider-actions-left">
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnRunAiExtract" type="button">AI 自动整理并入库</button>
+                </div>
+                <button class="text-btn" id="btnUseCurrentTextForExtract" type="button">填入当前原文</button>
+              </div>
+            </div>
+
+            <!-- Glossary Database Management Card -->
+            <div class="provider-card">
+              <div class="provider-card-head">
+                <div class="provider-card-title">
+                  <span class="engine-dot official"></span>
+                  <span>我的专业术语库</span>
+                </div>
+                <span class="safe-tag" id="glossaryCountTag">0 条</span>
+              </div>
+
+              <div class="preset-row">
+                <button class="preset-chip" id="btnImportHvac" type="button">+ 导入暖通(HVAC)预置词库</button>
+                <button class="capsule-btn capsule-btn-sm" id="btnToggleBulkGlossary" type="button">批量粘贴导入</button>
+                <button class="text-btn" id="btnClearGlossary" type="button">清空</button>
+              </div>
+
+              <div class="bulk-box hidden" id="bulkGlossaryBox">
+                <textarea id="bulkGlossaryInput" rows="3" placeholder="每行一条，支持 =、->、逗号或 Tab 分隔，例如：&#10;chiller = 冷水机组&#10;psychrometric chart = 焓湿图"></textarea>
+                <div class="provider-actions">
+                  <button class="capsule-btn capsule-btn-sm capsule-btn-primary" id="btnApplyBulkGlossary" type="button">确认批量导入</button>
+                  <button class="text-btn" id="btnCancelBulkGlossary" type="button">收起</button>
+                </div>
+              </div>
+
+              <div class="glossary-add-row">
+                <input type="text" id="newTermSourceInput" placeholder="英文术语（如 plenum）" />
+                <input type="text" id="newTermTargetInput" placeholder="中文标准译法（如 静压箱）" />
+                <button class="capsule-btn capsule-btn-sm" id="btnAddSingleTerm" type="button">添加</button>
+              </div>
+
+              <div class="font-search-row">
+                <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="glossarySearchInput" class="font-search-input" placeholder="搜索术语库（英文或中文）…" />
+              </div>
+
+              <div class="glossary-list" id="glossaryList"></div>
+            </div>
+          </section>
+            </div>
+
+            <!-- TAB 2: Translation Engines & Privacy -->
+            <div class="settings-pane hidden" data-settings-pane="engines">
           <!-- Section 2: Official Privacy-Safe Translation APIs (Azure + Tencent TMT) -->
           <section class="settings-section">
             <div class="section-title">官方翻译 API · 隐私安全</div>
@@ -580,7 +817,10 @@
             </div>
             <div class="provider-list" id="providerList"></div>
           </section>
+            </div>
 
+            <!-- TAB 5: Hotkeys Overview -->
+            <div class="settings-pane hidden" data-settings-pane="shortcuts">
           <!-- Section 4: Hotkeys -->
           <section class="settings-section">
             <div class="section-title">快捷键一览</div>
@@ -591,10 +831,9 @@
               <div class="hotkey-row"><span>翻译底部输入框内容</span><span class="keys"><kbd>Enter</kbd></span></div>
               <div class="hotkey-row"><span>复制当前译文</span><span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd></span></div>
             </div>
+            <div class="setting-desc" style="padding: 2px 4px;">提示：全局朗读快捷键可在「朗读语音」选项卡中随时重新录制或关闭。</div>
           </section>
-
-          <div class="drawer-footer-actions">
-            <button class="danger-ghost-btn" id="btnExitApp" type="button">彻底退出 Noctis</button>
+            </div>
           </div>
         </div>
       </aside>

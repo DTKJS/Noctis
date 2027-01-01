@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.IO;
+using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,6 +12,8 @@ using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Noctis.Core.Input;
 using Noctis.Core.Settings;
+using Noctis.Core.Speech;
+using Noctis.Core.Terminology;
 using Noctis.Core.Text;
 using Noctis.Core.Translation;
 using Noctis.Interop;
@@ -37,6 +40,7 @@ public partial class MainWindow : Window
     private readonly TrayService _trayService;
     private readonly OllamaService _ollamaService;
     private readonly LocalTtsService _ttsService;
+    private readonly HttpClient _speechHttp;
     private readonly CancellationTokenSource _appLifetimeCts = new();
 
     private AppSettings _settings;
@@ -64,6 +68,15 @@ public partial class MainWindow : Window
         _trayService = new TrayService();
         _ollamaService = new OllamaService();
         _ttsService = new LocalTtsService();
+        _speechHttp = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = true,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectTimeout = TimeSpan.FromSeconds(10)
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(25)
+        };
 
         ApplyAppWindowIcon();
 
@@ -440,6 +453,38 @@ public partial class MainWindow : Window
                     HandleBrowseTtsModel();
                     break;
 
+                case "saveAzureSpeech":
+                    HandleSaveAzureSpeech(root);
+                    break;
+
+                case "testAzureSpeech":
+                    HandleTestAzureSpeech(root);
+                    break;
+
+                case "saveTerminologyAi":
+                    HandleSaveTerminologyAi(root);
+                    break;
+
+                case "testTerminologyAi":
+                    HandleTestTerminologyAi(root);
+                    break;
+
+                case "extractTermsAi":
+                    HandleExtractTermsAi(root);
+                    break;
+
+                case "saveGlossary":
+                    HandleSaveGlossary(root);
+                    break;
+
+                case "importHvacPreset":
+                    HandleImportHvacPreset();
+                    break;
+
+                case "importBulkGlossary":
+                    HandleImportBulkGlossary(root);
+                    break;
+
                 case "setRecordingHotkey":
                     HandleSetRecordingHotkey(root);
                     break;
@@ -525,11 +570,17 @@ public partial class MainWindow : Window
         if (patch.TryGetProperty("activeEngineId", out var eng) && eng.GetString() is { } engStr)
             _settings.ActiveEngineId = engStr;
         if (patch.TryGetProperty("ttsEngine", out var te) && te.GetString() is { } teStr)
-            _settings.TtsEngine = teStr is "system" ? "system" : "melo";
+            _settings.TtsEngine = teStr is "azure" or "system" ? teStr : "melo";
         if (patch.TryGetProperty("ttsModelPath", out var tmp) && tmp.GetString() is { } tmpStr)
             _settings.TtsModelPath = tmpStr.Trim();
         if (patch.TryGetProperty("ttsSpeed", out var tsp))
             _settings.TtsSpeed = Math.Clamp(Math.Round(tsp.GetDouble(), 2), 0.7, 1.5);
+        if (patch.TryGetProperty("glossaryEnabled", out var ge))
+            _settings.GlossaryEnabled = ge.GetBoolean();
+        if (patch.TryGetProperty("translationDomain", out var td) && td.GetString() is { } tdStr)
+            _settings.TranslationDomain = tdStr is "hvac" or "thermal" or "custom" ? tdStr : "general";
+        if (patch.TryGetProperty("customDomainDescription", out var cdd) && cdd.GetString() is { } cddStr)
+            _settings.CustomDomainDescription = cddStr.Trim();
 
         ApplyCaptureSettings();
         SaveAndBroadcastSettings();
@@ -785,6 +836,224 @@ public partial class MainWindow : Window
         }
     }
 
+    private void HandleSaveTerminologyAi(JsonElement root)
+    {
+        string mode = root.TryGetProperty("mode", out var mEl) && mEl.GetString() == "provider" ? "provider" : "custom";
+        string providerId = root.TryGetProperty("providerId", out var pEl) ? (pEl.GetString() ?? "").Trim() : "";
+        string baseUrl = root.TryGetProperty("baseUrl", out var uEl) ? (uEl.GetString() ?? "").Trim() : "";
+        string apiKey = root.TryGetProperty("apiKey", out var kEl) ? (kEl.GetString() ?? "").Trim() : "";
+        string model = root.TryGetProperty("model", out var mdEl) ? (mdEl.GetString() ?? "").Trim() : "";
+
+        _settings.TerminologyAi.Mode = mode;
+        _settings.TerminologyAi.ProviderId = providerId;
+        if (!string.IsNullOrWhiteSpace(baseUrl))
+            _settings.TerminologyAi.BaseUrl = baseUrl;
+        _settings.TerminologyAi.ApiKey = apiKey;
+        if (!string.IsNullOrWhiteSpace(model))
+            _settings.TerminologyAi.Model = model;
+
+        SaveAndBroadcastSettings();
+        PostToUi(new { type = "toast", message = "AI 术语整理接口已保存", kind = "success" });
+    }
+
+    private async void HandleTestTerminologyAi(JsonElement root)
+    {
+        string baseUrl = root.TryGetProperty("baseUrl", out var uEl) ? (uEl.GetString() ?? "").Trim() : "";
+        string apiKey = root.TryGetProperty("apiKey", out var kEl) ? (kEl.GetString() ?? "").Trim() : "";
+        string model = root.TryGetProperty("model", out var mdEl) ? (mdEl.GetString() ?? "").Trim() : "";
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            if (OllamaService.IsOllamaUrl(baseUrl))
+            {
+                await _ollamaService.EnsureRunningAsync(baseUrl, cts.Token);
+            }
+            string msg = await _orchestrator.TestTerminologyAiAsync(baseUrl, apiKey, model, cts.Token);
+            PostToUi(new { type = "terminologyAiTestResult", ok = true, message = msg });
+        }
+        catch (Exception ex)
+        {
+            PostToUi(new { type = "terminologyAiTestResult", ok = false, message = ex.Message });
+        }
+    }
+
+    private async void HandleExtractTermsAi(JsonElement root)
+    {
+        string inputText = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+        string origin = root.TryGetProperty("origin", out var oEl) ? (oEl.GetString() ?? "settings") : "settings";
+        bool retranslateAfter = root.TryGetProperty("retranslateAfter", out var rEl) && rEl.GetBoolean();
+
+        if (string.IsNullOrWhiteSpace(inputText))
+        {
+            PostToUi(new { type = "extractTermsResult", origin, ok = false, message = "请先输入或翻译一段文本" });
+            return;
+        }
+
+        // Optional inline overrides from Settings form so user can click Extract without clicking Save first
+        if (root.TryGetProperty("baseUrl", out var uEl) && uEl.GetString() is { } uStr && !string.IsNullOrWhiteSpace(uStr))
+            _settings.TerminologyAi.BaseUrl = uStr.Trim();
+        if (root.TryGetProperty("apiKey", out var kEl) && kEl.GetString() is { } kStr)
+            _settings.TerminologyAi.ApiKey = kStr.Trim();
+        if (root.TryGetProperty("model", out var mdEl) && mdEl.GetString() is { } mdStr && !string.IsNullOrWhiteSpace(mdStr))
+            _settings.TerminologyAi.Model = mdStr.Trim();
+        if (root.TryGetProperty("mode", out var mEl) && mEl.GetString() is { } mStr && mStr is "custom" or "provider")
+            _settings.TerminologyAi.Mode = mStr;
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var (baseUrl, _, _, _) = AiTerminologyService.ResolveEndpoint(_settings);
+            if (OllamaService.IsOllamaUrl(baseUrl))
+            {
+                await _ollamaService.EnsureRunningAsync(baseUrl, cts.Token);
+            }
+
+            var extracted = await _orchestrator.ExtractTermsAsync(inputText, _settings, cts.Token);
+            if (extracted.Count == 0)
+            {
+                PostToUi(new { type = "extractTermsResult", origin, ok = false, message = "AI 未从当前文本中提取到新的专业术语" });
+                return;
+            }
+
+            var (merged, added, _) = GlossaryEngine.MergeEntries(_settings.Glossary, extracted, overwriteExisting: false);
+            _settings.Glossary = merged;
+            _settings.GlossaryEnabled = true;
+            SaveAndBroadcastSettings();
+
+            PostToUi(new
+            {
+                type = "extractTermsResult",
+                origin,
+                ok = true,
+                extracted,
+                addedCount = added,
+                totalCount = _settings.Glossary.Count,
+                retranslateAfter
+            });
+        }
+        catch (Exception ex)
+        {
+            PostToUi(new { type = "extractTermsResult", origin, ok = false, message = ex.Message });
+        }
+    }
+
+    private void HandleSaveGlossary(JsonElement root)
+    {
+        if (!root.TryGetProperty("entries", out var eEl))
+            return;
+
+        var entries = JsonSerializer.Deserialize<List<GlossaryEntry>>(eEl.GetRawText(), JsonOptions) ?? [];
+        _settings.Glossary = entries;
+        SaveAndBroadcastSettings();
+    }
+
+    private void HandleImportHvacPreset()
+    {
+        var (merged, added, _) = GlossaryEngine.MergeEntries(_settings.Glossary, GlossaryEngine.GetHvacStarterPack(), overwriteExisting: false);
+        _settings.Glossary = merged;
+        _settings.GlossaryEnabled = true;
+        if (_settings.TranslationDomain == "general")
+            _settings.TranslationDomain = "hvac";
+        SaveAndBroadcastSettings();
+        PostToUi(new
+        {
+            type = "toast",
+            message = added > 0
+                ? $"已导入暖通(HVAC)预置词库：新增 {added} 条（共 {_settings.Glossary.Count} 条）"
+                : $"暖通(HVAC)预置词库已在库中（共 {_settings.Glossary.Count} 条）",
+            kind = "success"
+        });
+    }
+
+    private void HandleImportBulkGlossary(JsonElement root)
+    {
+        string rawText = root.TryGetProperty("rawText", out var tEl) ? (tEl.GetString() ?? "") : "";
+        var parsed = GlossaryEngine.ParseBulkText(rawText);
+        if (parsed.Count == 0)
+        {
+            PostToUi(new { type = "toast", message = "未识别到有效词条，请按「英文 = 中文」每行一条粘贴", kind = "error" });
+            return;
+        }
+
+        var (merged, added, updated) = GlossaryEngine.MergeEntries(_settings.Glossary, parsed, overwriteExisting: true);
+        _settings.Glossary = merged;
+        _settings.GlossaryEnabled = true;
+        SaveAndBroadcastSettings();
+        PostToUi(new
+        {
+            type = "toast",
+            message = $"批量导入完成：新增 {added} 条、更新 {updated} 条（共 {_settings.Glossary.Count} 条）",
+            kind = "success"
+        });
+    }
+
+    private void HandleSaveAzureSpeech(JsonElement root)
+    {
+        string apiKey = root.TryGetProperty("apiKey", out var kEl) ? (kEl.GetString() ?? "").Trim() : "";
+        string regionRaw = root.TryGetProperty("region", out var rEl) ? (rEl.GetString() ?? "").Trim() : "eastasia";
+        string voice = root.TryGetProperty("voice", out var vEl) ? (vEl.GetString() ?? "").Trim() : AzureSpeechEngine.DefaultVoice;
+        string style = root.TryGetProperty("style", out var stEl) ? (stEl.GetString() ?? "").Trim() : "default";
+        bool selectEngine = root.TryGetProperty("selectEngine", out var sEl) && sEl.GetBoolean();
+
+        string normalizedRegion = AzureSpeechEngine.NormalizeRegion(regionRaw);
+        if (!string.IsNullOrWhiteSpace(apiKey) && string.IsNullOrEmpty(normalizedRegion))
+        {
+            PostToUi(new { type = "toast", message = "Azure 语音需要填写具体区域（如 eastasia、southeastasia、eastus），不能填 global", kind = "error" });
+            return;
+        }
+
+        _settings.AzureSpeech.ApiKey = apiKey;
+        _settings.AzureSpeech.Region = string.IsNullOrEmpty(normalizedRegion) ? AzureSpeechEngine.DefaultRegion : normalizedRegion;
+        _settings.AzureSpeech.Voice = string.IsNullOrWhiteSpace(voice) ? AzureSpeechEngine.DefaultVoice : voice;
+        _settings.AzureSpeech.Style = string.IsNullOrWhiteSpace(style) ? "default" : style;
+
+        if (selectEngine && _settings.AzureSpeech.IsConfigured)
+        {
+            _settings.TtsEngine = "azure";
+        }
+        else if (!_settings.AzureSpeech.IsConfigured && _settings.TtsEngine == "azure")
+        {
+            _settings.TtsEngine = "melo";
+        }
+
+        SaveAndBroadcastSettings();
+        PostToUi(new
+        {
+            type = "toast",
+            message = _settings.AzureSpeech.IsConfigured ? "Azure 晓晓语音已保存并启用" : "已清除 Azure Speech 密钥",
+            kind = "success"
+        });
+    }
+
+    private async void HandleTestAzureSpeech(JsonElement root)
+    {
+        string apiKey = root.TryGetProperty("apiKey", out var kEl) ? (kEl.GetString() ?? "").Trim() : "";
+        string regionRaw = root.TryGetProperty("region", out var rEl) ? (rEl.GetString() ?? "").Trim() : "eastasia";
+        string voice = root.TryGetProperty("voice", out var vEl) ? (vEl.GetString() ?? "").Trim() : AzureSpeechEngine.DefaultVoice;
+        string style = root.TryGetProperty("style", out var stEl) ? (stEl.GetString() ?? "").Trim() : "default";
+
+        var cfg = new AzureSpeechConfig
+        {
+            ApiKey = apiKey,
+            Region = AzureSpeechEngine.NormalizeRegion(regionRaw),
+            Voice = string.IsNullOrWhiteSpace(voice) ? AzureSpeechEngine.DefaultVoice : voice,
+            Style = string.IsNullOrWhiteSpace(style) ? "default" : style
+        };
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var engine = new AzureSpeechEngine(_speechHttp, cfg);
+            string msg = await engine.TestConnectionAsync(cts.Token);
+            PostToUi(new { type = "azureSpeechTestResult", ok = true, message = msg });
+        }
+        catch (Exception ex)
+        {
+            PostToUi(new { type = "azureSpeechTestResult", ok = false, message = ex.Message });
+        }
+    }
+
     private void HandleBrowseTtsModel()
     {
         using var dialog = new System.Windows.Forms.FolderBrowserDialog
@@ -844,13 +1113,73 @@ public partial class MainWindow : Window
         var cts = new CancellationTokenSource();
         _activeTtsCts = cts;
         var ct = cts.Token;
+        string ttsEngine = _settings.TtsEngine;
         string modelPath = _settings.TtsModelPath;
         double speed = _settings.TtsSpeed;
+        var azureSpeechSnapshot = new AzureSpeechConfig
+        {
+            ApiKey = _settings.AzureSpeech.ApiKey,
+            Region = _settings.AzureSpeech.Region,
+            Voice = _settings.AzureSpeech.Voice,
+            Style = _settings.AzureSpeech.Style
+        };
 
         _ = Task.Run(async () =>
         {
             try
             {
+                if (ttsEngine == "azure")
+                {
+                    if (azureSpeechSnapshot.IsConfigured)
+                    {
+                        var azureSpeech = new AzureSpeechEngine(_speechHttp, azureSpeechSnapshot);
+                        await azureSpeech.SynthesizeStreamingAsync(
+                            text,
+                            speed,
+                            (idx, total, b64, sampleRate) =>
+                            {
+                                if (!ct.IsCancellationRequested)
+                                {
+                                    Dispatcher.BeginInvoke(() =>
+                                    {
+                                        if (!ct.IsCancellationRequested)
+                                        {
+                                            PostToUi(new
+                                            {
+                                                type = "ttsChunk",
+                                                requestId,
+                                                target,
+                                                index = idx,
+                                                total,
+                                                wavBase64 = b64,
+                                                sampleRate
+                                            });
+                                        }
+                                    });
+                                }
+                                return Task.CompletedTask;
+                            },
+                            ct).ConfigureAwait(false);
+
+                        if (!ct.IsCancellationRequested)
+                        {
+                            _ = Dispatcher.BeginInvoke(() =>
+                            {
+                                if (!ct.IsCancellationRequested)
+                                    PostToUi(new { type = "ttsSynthesisComplete", requestId, target });
+                            });
+                        }
+                        return;
+                    }
+
+                    // Azure selected but key not configured yet: seamlessly fall back to local MeloTTS / system voice
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                            PostToUi(new { type = "toast", message = "尚未配置 Azure Speech 密钥，已自动回退本地离线朗读", kind = "info" });
+                    });
+                }
+
                 bool synthesized = await _ttsService.SynthesizeStreamingAsync(
                     text,
                     modelPath,
@@ -908,7 +1237,8 @@ public partial class MainWindow : Window
                     {
                         if (!ct.IsCancellationRequested)
                         {
-                            PostToUi(new { type = "ttsError", requestId, target, message = $"本地语音合成失败：{ex.Message}" });
+                            string prefix = ttsEngine == "azure" && azureSpeechSnapshot.IsConfigured ? "" : "本地语音合成失败：";
+                            PostToUi(new { type = "ttsError", requestId, target, message = $"{prefix}{ex.Message}" });
                         }
                     });
                 }
@@ -988,7 +1318,8 @@ public partial class MainWindow : Window
                     engineName = result.EngineName,
                     detectedSource = result.DetectedSourceLanguage,
                     resolvedTarget = result.ResolvedTargetLanguage,
-                    elapsedMs = result.ElapsedMs
+                    elapsedMs = result.ElapsedMs,
+                    matchedTerms = result.MatchedTerms ?? []
                 });
             }
         }
@@ -1338,6 +1669,7 @@ public partial class MainWindow : Window
         _activeTranslationCts?.Dispose();
         StopActiveSpeak();
         _ttsService.Dispose();
+        _speechHttp.Dispose();
         _ollamaService.Dispose();
         _captureService.Dispose();
         _trayService.Dispose();

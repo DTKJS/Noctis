@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Noctis.Core.Settings;
+using Noctis.Core.Terminology;
 using Noctis.Core.Text;
 
 namespace Noctis.Core.Translation;
@@ -14,15 +15,17 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
 {
     private readonly HttpClient _http;
     private readonly LlmProviderConfig _config;
+    private readonly TranslationGlossaryContext _glossaryContext;
 
     public string Id => _config.Id;
     public string Name => _config.Name;
     public bool SupportsStreaming => true;
 
-    public OpenAiCompatibleEngine(HttpClient httpClient, LlmProviderConfig config)
+    public OpenAiCompatibleEngine(HttpClient httpClient, LlmProviderConfig config, TranslationGlossaryContext? glossaryContext = null)
     {
         _http = httpClient;
         _config = config;
+        _glossaryContext = glossaryContext ?? TranslationGlossaryContext.Empty;
     }
 
     public async Task<(string TranslatedText, string DetectedLanguage)> TranslateAsync(
@@ -38,7 +41,7 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
 
         string endpoint = BuildCompletionsUrl(_config.BaseUrl);
         var targetOpt = LanguageHelper.Find(targetLang);
-        object[] messages = BuildMessages(_config, text, sourceLang, targetOpt);
+        object[] messages = BuildMessages(_config, text, sourceLang, targetOpt, _glossaryContext);
 
         var payloadObj = new
         {
@@ -134,7 +137,12 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         !string.IsNullOrWhiteSpace(model)
         && model.Contains("translategemma", StringComparison.OrdinalIgnoreCase);
 
-    public static object[] BuildMessages(LlmProviderConfig config, string text, string sourceLang, LanguageOption targetOpt)
+    public static object[] BuildMessages(
+        LlmProviderConfig config,
+        string text,
+        string sourceLang,
+        LanguageOption targetOpt,
+        TranslationGlossaryContext? glossaryContext = null)
     {
         if (IsTranslateGemmaModel(config.Model))
         {
@@ -152,7 +160,7 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
             return [new { role = "user", content = userPrompt }];
         }
 
-        string systemPrompt = BuildSystemPrompt(config, targetOpt.PromptName);
+        string systemPrompt = BuildSystemPrompt(config, targetOpt.PromptName, glossaryContext);
         return
         [
             new { role = "system", content = systemPrompt },
@@ -160,21 +168,38 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         ];
     }
 
-    public static string BuildSystemPrompt(LlmProviderConfig config, string targetLanguageName)
+    public static string BuildSystemPrompt(
+        LlmProviderConfig config,
+        string targetLanguageName,
+        TranslationGlossaryContext? glossaryContext = null)
     {
+        string basePrompt;
         if (string.Equals(config.PromptPreset, "custom", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(config.CustomPrompt))
         {
-            return config.CustomPrompt.Replace("{target}", targetLanguageName, StringComparison.OrdinalIgnoreCase);
+            basePrompt = config.CustomPrompt.Replace("{target}", targetLanguageName, StringComparison.OrdinalIgnoreCase);
         }
-
-        if (string.Equals(config.PromptPreset, "natural", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(config.PromptPreset, "natural", StringComparison.OrdinalIgnoreCase))
         {
-            return $"You are a professional translator. Translate the user's text fluently and accurately into {targetLanguageName}. Output ONLY the translation without explanations, quotes, or extra commentary. Preserve paragraph structure.";
+            basePrompt = $"You are a professional translator. Translate the user's text fluently and accurately into {targetLanguageName}. Output ONLY the translation without explanations, quotes, or extra commentary. Preserve paragraph structure.";
+        }
+        else
+        {
+            // Default: academic preset tailored for PhD papers & technical literature
+            basePrompt = $"You are an expert academic translator specializing in scientific papers and technical literature. Translate the user's text accurately, concisely, and idiomatically into {targetLanguageName}. Keep mathematical symbols, inline formulas, citations (e.g. [1], Smith et al.), code identifiers, and established technical acronyms intact. Output ONLY the final translation without explanations or prefixes.";
         }
 
-        // Default: academic preset tailored for PhD papers & technical literature
-        return $"You are an expert academic translator specializing in scientific papers and technical literature. Translate the user's text accurately, concisely, and idiomatically into {targetLanguageName}. Keep mathematical symbols, inline formulas, citations (e.g. [1], Smith et al.), code identifiers, and established technical acronyms intact. Output ONLY the final translation without explanations or prefixes.";
+        if (glossaryContext is null)
+            return basePrompt;
+
+        var sb = new StringBuilder(basePrompt);
+        if (!string.IsNullOrWhiteSpace(glossaryContext.DomainPrompt))
+            sb.Append("\n\n").Append(glossaryContext.DomainPrompt);
+
+        if (glossaryContext.HasTerms)
+            sb.Append(GlossaryEngine.BuildLlmGlossaryInstruction(glossaryContext.MatchedTerms));
+
+        return sb.ToString();
     }
 
     public static (string? Delta, bool IsDone) ParseSseLine(string line)

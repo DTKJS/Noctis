@@ -73,7 +73,13 @@
       ttsModelPath: '',
       ttsSpeed: 1.0,
       speakHotkey: 'Alt+S',
+      glossaryEnabled: true,
+      translationDomain: 'general',
+      customDomainDescription: '',
+      glossary: [],
+      terminologyAi: { mode: 'custom', providerId: '', baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat' },
       azure: { apiKey: '', region: 'global' },
+      azureSpeech: { apiKey: '', region: 'eastasia', voice: 'zh-CN-XiaoxiaoMultilingualNeural', style: 'default' },
       tencent: { secretId: '', secretKey: '', region: 'ap-beijing' },
       llmProviders: []
     },
@@ -93,6 +99,7 @@
     ],
     systemFonts: [],
     activeFontTab: 'zh', // 'zh' | 'en'
+    activeSettingsTab: 'appearance', // 'appearance' | 'engines' | 'glossary' | 'speech' | 'shortcuts'
     fontSearchQuery: '',
     rawCapturedText: '',
     cleanedCapturedText: '',
@@ -112,6 +119,8 @@
     },
     speakHotkeyStatus: { registered: true, error: '' },
     recordingSpeakHotkey: false,
+    glossarySearchQuery: '',
+    extractingTerms: false,
     tts: {
       requestId: 0,
       target: '',
@@ -196,6 +205,7 @@
     metaLang: $('metaLang'),
     metaSep2: $('metaSep2'),
     metaTime: $('metaTime'),
+    metaGlossary: $('metaGlossary'),
     btnFontDown: $('btnFontDown'),
     btnFontUp: $('btnFontUp'),
     btnRetranslate: $('btnRetranslate'),
@@ -203,8 +213,14 @@
     copyBtnText: $('copyBtnText'),
     btnSpeakResult: $('btnSpeakResult'),
     speakBtnText: $('speakBtnText'),
+    btnExtractTerms: $('btnExtractTerms'),
+    extractBtnText: $('extractBtnText'),
 
     settingsBackdrop: $('settingsBackdrop'),
+    settingsNav: $('settingsNav'),
+    settingsPaneTitle: $('settingsPaneTitle'),
+    settingsPaneSubtitle: $('settingsPaneSubtitle'),
+    drawerBody: $('drawerBody'),
     btnCloseSettings: $('btnCloseSettings'),
     themeSegmented: $('themeSegmented'),
     currentZhFontLabel: $('currentZhFontLabel'),
@@ -243,6 +259,16 @@
     speakHotkeyKeys: $('speakHotkeyKeys'),
     btnClearSpeakHotkey: $('btnClearSpeakHotkey'),
     overviewSpeakHotkeyKeys: $('overviewSpeakHotkeyKeys'),
+    azureSpeechCard: $('azureSpeechCard'),
+    azureSpeechVoiceSelect: $('azureSpeechVoiceSelect'),
+    azureSpeechKeyInput: $('azureSpeechKeyInput'),
+    azureSpeechRegionInput: $('azureSpeechRegionInput'),
+    azureSpeechTestMsg: $('azureSpeechTestMsg'),
+    btnTestAzureSpeech: $('btnTestAzureSpeech'),
+    btnTestAzureSpeak: $('btnTestAzureSpeak'),
+    btnSaveUseAzureSpeech: $('btnSaveUseAzureSpeech'),
+    btnClearAzureSpeech: $('btnClearAzureSpeech'),
+    meloModelCard: $('meloModelCard'),
     ttsStatusTag: $('ttsStatusTag'),
     ttsStatusDesc: $('ttsStatusDesc'),
     ttsModelPathInput: $('ttsModelPathInput'),
@@ -250,6 +276,33 @@
     btnTestTts: $('btnTestTts'),
     btnSaveTtsPath: $('btnSaveTtsPath'),
     btnResetTtsPath: $('btnResetTtsPath'),
+    translationDomainSelect: $('translationDomainSelect'),
+    customDomainWrap: $('customDomainWrap'),
+    customDomainInput: $('customDomainInput'),
+    chkGlossaryEnabled: $('chkGlossaryEnabled'),
+    termAiModelInput: $('termAiModelInput'),
+    termAiKeyInput: $('termAiKeyInput'),
+    termAiUrlInput: $('termAiUrlInput'),
+    termAiTestMsg: $('termAiTestMsg'),
+    btnTestTermAi: $('btnTestTermAi'),
+    btnSaveTermAi: $('btnSaveTermAi'),
+    termExtractInput: $('termExtractInput'),
+    termExtractMsg: $('termExtractMsg'),
+    btnRunAiExtract: $('btnRunAiExtract'),
+    btnUseCurrentTextForExtract: $('btnUseCurrentTextForExtract'),
+    glossaryCountTag: $('glossaryCountTag'),
+    btnImportHvac: $('btnImportHvac'),
+    btnToggleBulkGlossary: $('btnToggleBulkGlossary'),
+    btnClearGlossary: $('btnClearGlossary'),
+    bulkGlossaryBox: $('bulkGlossaryBox'),
+    bulkGlossaryInput: $('bulkGlossaryInput'),
+    btnApplyBulkGlossary: $('btnApplyBulkGlossary'),
+    btnCancelBulkGlossary: $('btnCancelBulkGlossary'),
+    newTermSourceInput: $('newTermSourceInput'),
+    newTermTargetInput: $('newTermTargetInput'),
+    btnAddSingleTerm: $('btnAddSingleTerm'),
+    glossarySearchInput: $('glossarySearchInput'),
+    glossaryList: $('glossaryList'),
     btnExitApp: $('btnExitApp'),
     toast: $('toast')
   };
@@ -493,7 +546,7 @@
           const id = btn.getAttribute('data-engine-id');
           closePopovers();
           if (id === '__open_settings__') {
-            openSettings();
+            openSettings('engines');
             return;
           }
           if (id && id !== state.settings.activeEngineId) {
@@ -591,10 +644,13 @@
       btn.classList.toggle('active', btn.getAttribute('data-font-tab') === state.activeFontTab);
     });
 
-    const ttsEngine = s.ttsEngine === 'system' ? 'system' : 'melo';
+    const ttsEngine = (s.ttsEngine === 'azure' || s.ttsEngine === 'system') ? s.ttsEngine : 'melo';
     el.ttsEngineSegmented.querySelectorAll('button').forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-tts-engine') === ttsEngine);
     });
+    el.azureSpeechCard.classList.toggle('hidden', ttsEngine !== 'azure');
+    el.meloModelCard.classList.toggle('hidden', ttsEngine !== 'melo');
+
     const speed = Number(s.ttsSpeed || 1.0);
     el.ttsSpeedSlider.value = String(speed);
     el.ttsSpeedValue.textContent = speed.toFixed(2);
@@ -611,6 +667,75 @@
     }
 
     renderSpeakHotkey();
+    renderGlossarySettings();
+  }
+
+  function renderGlossarySettings() {
+    const s = state.settings;
+    const domain = s.translationDomain || 'general';
+    el.translationDomainSelect.value = domain;
+    el.customDomainWrap.classList.toggle('hidden', domain !== 'custom');
+    el.chkGlossaryEnabled.checked = s.glossaryEnabled !== false;
+
+    const list = Array.isArray(s.glossary) ? s.glossary : [];
+    const enabledCount = list.filter((x) => x && x.enabled !== false).length;
+    el.glossaryCountTag.textContent = `${enabledCount} / ${list.length} 条`;
+
+    renderGlossaryList();
+  }
+
+  function renderGlossaryList() {
+    const list = Array.isArray(state.settings.glossary) ? state.settings.glossary : [];
+    const q = (state.glossarySearchQuery || '').trim().toLowerCase();
+
+    const indexed = list.map((item, idx) => ({ item, idx }));
+    const filtered = q
+      ? indexed.filter(({ item }) =>
+          (item.source || '').toLowerCase().includes(q)
+          || (item.target || '').toLowerCase().includes(q)
+          || (item.note || '').toLowerCase().includes(q))
+      : indexed;
+
+    if (filtered.length === 0) {
+      el.glossaryList.innerHTML = `<div class="font-empty">${list.length === 0
+        ? '术语库为空：可点上方「导入暖通(HVAC)预置词库」，或用 AI 自动整理入库'
+        : '未搜索到匹配的术语'}</div>`;
+      return;
+    }
+
+    el.glossaryList.innerHTML = filtered.slice(0, 180).map(({ item, idx }) => `
+      <div class="glossary-item ${item.enabled === false ? 'disabled' : ''}">
+        <label class="glossary-item-left">
+          <input type="checkbox" data-gl-toggle="${idx}" ${item.enabled !== false ? 'checked' : ''} />
+          <span class="glossary-pair">
+            <span class="glossary-src">${escapeHtml(item.source)}</span>
+            <span class="glossary-arrow">→</span>
+            <span class="glossary-tgt">${escapeHtml(item.target)}</span>
+            ${item.note ? `<span class="glossary-note">${escapeHtml(item.note)}</span>` : ''}
+          </span>
+        </label>
+        <button class="glossary-del-btn" data-gl-del="${idx}" type="button" title="删除">×</button>
+      </div>
+    `).join('');
+
+    el.glossaryList.querySelectorAll('[data-gl-toggle]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const idx = Number(chk.getAttribute('data-gl-toggle'));
+        if (!state.settings.glossary[idx]) return;
+        state.settings.glossary[idx].enabled = chk.checked;
+        postHost({ type: 'saveGlossary', entries: state.settings.glossary });
+        renderGlossarySettings();
+      });
+    });
+
+    el.glossaryList.querySelectorAll('[data-gl-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-gl-del'));
+        state.settings.glossary.splice(idx, 1);
+        postHost({ type: 'saveGlossary', entries: state.settings.glossary });
+        renderGlossarySettings();
+      });
+    });
   }
 
   function formatHotkeyTokensHtml(hotkeyStr) {
@@ -739,6 +864,11 @@
     el.btnTestTts.textContent = isTest
       ? (state.tts.status === 'loading' ? '合成中…' : '停止试听')
       : '中英混读试听';
+
+    el.btnTestAzureSpeak.classList.toggle('speaking', isTest);
+    el.btnTestAzureSpeak.textContent = isTest
+      ? (state.tts.status === 'loading' ? '合成中…' : '停止试听')
+      : '试听晓晓';
   }
 
   function ensureAudioContext() {
@@ -1090,6 +1220,7 @@
     el.metaLang.classList.add('hidden');
     el.metaSep2.classList.add('hidden');
     el.metaTime.classList.add('hidden');
+    el.metaGlossary.classList.add('hidden');
   }
 
   function appendDelta(msg) {
@@ -1123,6 +1254,15 @@
       el.metaTime.textContent = `${(msg.elapsedMs / 1000).toFixed(2)}s`;
       el.metaSep2.classList.remove('hidden');
       el.metaTime.classList.remove('hidden');
+    }
+
+    const hits = Array.isArray(msg.matchedTerms) ? msg.matchedTerms : [];
+    if (hits.length > 0) {
+      el.metaGlossary.textContent = `命中 ${hits.length} 条术语`;
+      el.metaGlossary.setAttribute('data-tip', hits.map((h) => `${h.source} → ${h.target}`).join(' · '));
+      el.metaGlossary.classList.remove('hidden');
+    } else {
+      el.metaGlossary.classList.add('hidden');
     }
 
     scheduleMiniResize();
@@ -1223,7 +1363,48 @@
     el.miniEngineMenu.classList.remove('open');
   }
 
-  function openSettings() {
+  const SETTINGS_TAB_META = {
+    appearance: {
+      title: '外观与字体',
+      subtitle: '界面保持系统原生字体，正文支持中英独立选字与主题切换'
+    },
+    engines: {
+      title: '翻译引擎与隐私',
+      subtitle: '隐私保护锁、Azure / 腾讯云官方 API 及本地 Ollama / 大模型'
+    },
+    glossary: {
+      title: '领域与专业术语库',
+      subtitle: '学科锚定、暖通/工程术语表干预及 AI 自动提取入库'
+    },
+    speech: {
+      title: '朗读语音与热键',
+      subtitle: 'Azure 晓晓神经语音、纯离线 CPU MeloTTS 及全局朗读快捷键'
+    },
+    shortcuts: {
+      title: '快捷键一览',
+      subtitle: '随时使用全局热键划词翻译、朗读译文或切换迷你条'
+    }
+  };
+
+  function switchSettingsTab(tab) {
+    const valid = SETTINGS_TAB_META[tab] ? tab : 'appearance';
+    if (valid !== 'speech') stopRecordingSpeakHotkey();
+    state.activeSettingsTab = valid;
+
+    el.settingsNav.querySelectorAll('[data-settings-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-settings-tab') === valid);
+    });
+    document.querySelectorAll('[data-settings-pane]').forEach((pane) => {
+      pane.classList.toggle('hidden', pane.getAttribute('data-settings-pane') !== valid);
+    });
+
+    const meta = SETTINGS_TAB_META[valid];
+    el.settingsPaneTitle.textContent = meta.title;
+    el.settingsPaneSubtitle.textContent = meta.subtitle;
+    if (el.drawerBody) el.drawerBody.scrollTop = 0;
+  }
+
+  function openSettings(tab) {
     closePopovers();
     state.draftProviders = JSON.parse(JSON.stringify(state.settings.llmProviders || []));
     state.fontSearchQuery = '';
@@ -1240,9 +1421,31 @@
 
     el.ttsModelPathInput.value = state.settings.ttsModelPath || (state.ttsStatus && state.ttsStatus.resolvedModelPath) || '';
 
+    const sp = state.settings.azureSpeech || {};
+    el.azureSpeechKeyInput.value = sp.apiKey || '';
+    el.azureSpeechRegionInput.value = sp.region || 'eastasia';
+    const voiceCombo = `${sp.voice || 'zh-CN-XiaoxiaoMultilingualNeural'}|${sp.style || 'default'}`;
+    if (Array.from(el.azureSpeechVoiceSelect.options).some((o) => o.value === voiceCombo)) {
+      el.azureSpeechVoiceSelect.value = voiceCombo;
+    } else {
+      el.azureSpeechVoiceSelect.value = 'zh-CN-XiaoxiaoMultilingualNeural|default';
+    }
+    el.azureSpeechTestMsg.classList.add('hidden');
+
+    el.customDomainInput.value = state.settings.customDomainDescription || '';
+    const tai = state.settings.terminologyAi || {};
+    el.termAiUrlInput.value = tai.baseUrl || 'https://api.deepseek.com/v1';
+    el.termAiKeyInput.value = tai.apiKey || '';
+    el.termAiModelInput.value = tai.model || 'deepseek-chat';
+    el.termAiTestMsg.classList.add('hidden');
+    el.termExtractMsg.classList.add('hidden');
+    el.glossarySearchInput.value = '';
+    state.glossarySearchQuery = '';
+
     renderFontList();
     renderProviderList();
     renderSettingsControls();
+    switchSettingsTab(tab || state.activeSettingsTab || 'appearance');
     el.settingsBackdrop.classList.remove('hidden');
   }
 
@@ -1322,8 +1525,13 @@
   el.btnPin.addEventListener('click', togglePin);
   el.btnMiniPin.addEventListener('click', togglePin);
 
-  el.btnSettings.addEventListener('click', openSettings);
+  el.btnSettings.addEventListener('click', () => openSettings());
   el.btnCloseSettings.addEventListener('click', closeSettings);
+  el.settingsNav.querySelectorAll('[data-settings-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchSettingsTab(btn.getAttribute('data-settings-tab'));
+    });
+  });
   el.settingsBackdrop.addEventListener('click', (e) => {
     if (e.target === el.settingsBackdrop) closeSettings();
   });
@@ -1403,6 +1611,18 @@
   el.btnSpeakSource.addEventListener('click', () => startSpeak('source', state.currentSourceText));
   el.btnSpeakResult.addEventListener('click', () => startSpeak('result', state.currentTranslation));
   el.btnMiniSpeak.addEventListener('click', () => startSpeak('result', state.currentTranslation));
+  el.btnExtractTerms.addEventListener('click', () => {
+    if (state.extractingTerms) return;
+    const text = (state.currentSourceText || '').trim();
+    if (!text) {
+      showToast('当前没有可提取术语的原文', 'info');
+      return;
+    }
+    state.extractingTerms = true;
+    el.btnExtractTerms.classList.add('speaking');
+    el.extractBtnText.textContent = '整理中…';
+    postHost({ type: 'extractTermsAi', text, origin: 'stream', retranslateAfter: true });
+  });
   el.btnClearSource.addEventListener('click', clearResult);
   el.btnFontDown.addEventListener('click', () => updateSettings({ fontSize: Math.max(12, state.settings.fontSize - 1) }));
   el.btnFontUp.addEventListener('click', () => updateSettings({ fontSize: Math.min(24, state.settings.fontSize + 1) }));
@@ -1515,6 +1735,218 @@
 
   el.btnTestTts.addEventListener('click', () => {
     startSpeak('test', '我们提出了一种全新的 Transformer 架构，能够在长程科学基准测试中显著提升建模精度。');
+  });
+
+  function readAzureSpeechForm() {
+    const [voice, style] = (el.azureSpeechVoiceSelect.value || 'zh-CN-XiaoxiaoMultilingualNeural|default').split('|');
+    return {
+      apiKey: el.azureSpeechKeyInput.value.trim(),
+      region: el.azureSpeechRegionInput.value.trim() || 'eastasia',
+      voice: voice || 'zh-CN-XiaoxiaoMultilingualNeural',
+      style: style || 'default'
+    };
+  }
+
+  el.azureSpeechVoiceSelect.addEventListener('change', () => {
+    const form = readAzureSpeechForm();
+    if (form.apiKey) {
+      postHost({ type: 'saveAzureSpeech', ...form, selectEngine: state.settings.ttsEngine === 'azure' });
+    }
+  });
+
+  el.btnTestAzureSpeech.addEventListener('click', () => {
+    const form = readAzureSpeechForm();
+    if (!form.apiKey) {
+      el.azureSpeechTestMsg.className = 'provider-test-msg err';
+      el.azureSpeechTestMsg.textContent = '请先粘贴 Azure 语音资源 (Speech) 的密钥 KEY 1';
+      return;
+    }
+    el.azureSpeechTestMsg.className = 'provider-test-msg';
+    el.azureSpeechTestMsg.textContent = '正在测试 Azure Speech 晓晓连接…';
+    postHost({ type: 'testAzureSpeech', ...form });
+  });
+
+  el.btnSaveUseAzureSpeech.addEventListener('click', () => {
+    const form = readAzureSpeechForm();
+    if (!form.apiKey) {
+      el.azureSpeechTestMsg.className = 'provider-test-msg err';
+      el.azureSpeechTestMsg.textContent = '请先粘贴 Azure 语音资源 (Speech) 的密钥 KEY 1';
+      return;
+    }
+    postHost({ type: 'saveAzureSpeech', ...form, selectEngine: true });
+  });
+
+  el.btnTestAzureSpeak.addEventListener('click', () => {
+    if (state.tts.status !== 'idle' && state.tts.target === 'test') {
+      stopSpeak(true);
+      return;
+    }
+    const form = readAzureSpeechForm();
+    if (!form.apiKey) {
+      el.azureSpeechTestMsg.className = 'provider-test-msg err';
+      el.azureSpeechTestMsg.textContent = '请先填写密钥 KEY 1 再试听晓晓';
+      return;
+    }
+    postHost({ type: 'saveAzureSpeech', ...form, selectEngine: true });
+    state.settings.ttsEngine = 'azure';
+    startSpeak('test', '支持 iPhone 与 iPad 免费下载；我们提出了一种全新的 Transformer 架构，显著提升了长程建模精度。');
+  });
+
+  el.btnClearAzureSpeech.addEventListener('click', () => {
+    el.azureSpeechKeyInput.value = '';
+    el.azureSpeechRegionInput.value = 'eastasia';
+    el.azureSpeechTestMsg.classList.add('hidden');
+    postHost({ type: 'saveAzureSpeech', apiKey: '', region: 'eastasia', voice: 'zh-CN-XiaoxiaoMultilingualNeural', style: 'default', selectEngine: false });
+  });
+
+  // Settings — Domain & AI Terminology Glossary
+  el.translationDomainSelect.addEventListener('change', () => {
+    updateSettings({ translationDomain: el.translationDomainSelect.value });
+  });
+
+  el.customDomainInput.addEventListener('change', () => {
+    updateSettings({ customDomainDescription: el.customDomainInput.value.trim() });
+  });
+
+  el.chkGlossaryEnabled.addEventListener('change', () => {
+    updateSettings({ glossaryEnabled: el.chkGlossaryEnabled.checked });
+  });
+
+  const TERM_AI_PRESETS = {
+    deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+    siliconflow: { baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
+    ollama: { baseUrl: 'http://localhost:11434/v1', model: 'demonbyron/HY-MT1.5-7B' }
+  };
+
+  document.querySelectorAll('[data-term-preset]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const p = TERM_AI_PRESETS[chip.getAttribute('data-term-preset')];
+      if (!p) return;
+      el.termAiUrlInput.value = p.baseUrl;
+      el.termAiModelInput.value = p.model;
+      el.termAiTestMsg.classList.add('hidden');
+    });
+  });
+
+  function readTermAiForm() {
+    return {
+      mode: 'custom',
+      providerId: '',
+      baseUrl: el.termAiUrlInput.value.trim(),
+      apiKey: el.termAiKeyInput.value.trim(),
+      model: el.termAiModelInput.value.trim()
+    };
+  }
+
+  el.btnSaveTermAi.addEventListener('click', () => {
+    const form = readTermAiForm();
+    if (!form.baseUrl || !form.model) {
+      el.termAiTestMsg.className = 'provider-test-msg err';
+      el.termAiTestMsg.textContent = '请填写 Base URL 和模型名称';
+      return;
+    }
+    postHost({ type: 'saveTerminologyAi', ...form });
+  });
+
+  el.btnTestTermAi.addEventListener('click', () => {
+    const form = readTermAiForm();
+    if (!form.baseUrl || !form.model) {
+      el.termAiTestMsg.className = 'provider-test-msg err';
+      el.termAiTestMsg.textContent = '请先填写 Base URL 和模型名称';
+      return;
+    }
+    el.termAiTestMsg.className = 'provider-test-msg';
+    el.termAiTestMsg.textContent = '正在测试 AI 术语提取接口…';
+    postHost({ type: 'testTerminologyAi', ...form });
+  });
+
+  el.btnUseCurrentTextForExtract.addEventListener('click', () => {
+    if (!state.currentSourceText) {
+      showToast('当前还没有翻译原文', 'info');
+      return;
+    }
+    el.termExtractInput.value = state.currentSourceText;
+  });
+
+  el.btnRunAiExtract.addEventListener('click', () => {
+    if (state.extractingTerms) return;
+    const text = el.termExtractInput.value.trim();
+    if (!text) {
+      el.termExtractMsg.className = 'provider-test-msg err';
+      el.termExtractMsg.textContent = '请先粘贴论文段落，或输入你想整理术语的研究主题';
+      return;
+    }
+    const form = readTermAiForm();
+    state.extractingTerms = true;
+    el.btnRunAiExtract.textContent = 'AI 整理中…';
+    el.termExtractMsg.className = 'provider-test-msg';
+    el.termExtractMsg.textContent = '正在调用 AI 提取权威术语并准备写入术语库…';
+    postHost({ type: 'extractTermsAi', text, origin: 'settings', retranslateAfter: false, ...form });
+  });
+
+  el.btnImportHvac.addEventListener('click', () => {
+    postHost({ type: 'importHvacPreset' });
+  });
+
+  el.btnToggleBulkGlossary.addEventListener('click', () => {
+    el.bulkGlossaryBox.classList.toggle('hidden');
+  });
+
+  el.btnCancelBulkGlossary.addEventListener('click', () => {
+    el.bulkGlossaryBox.classList.add('hidden');
+  });
+
+  el.btnApplyBulkGlossary.addEventListener('click', () => {
+    const rawText = el.bulkGlossaryInput.value.trim();
+    if (!rawText) return;
+    postHost({ type: 'importBulkGlossary', rawText });
+    el.bulkGlossaryInput.value = '';
+    el.bulkGlossaryBox.classList.add('hidden');
+  });
+
+  el.btnClearGlossary.addEventListener('click', () => {
+    if (!state.settings.glossary || state.settings.glossary.length === 0) return;
+    state.settings.glossary = [];
+    postHost({ type: 'saveGlossary', entries: [] });
+    renderGlossarySettings();
+    showToast('已清空术语库', 'info');
+  });
+
+  const addSingleTerm = () => {
+    const src = el.newTermSourceInput.value.trim();
+    const tgt = el.newTermTargetInput.value.trim();
+    if (!src || !tgt) {
+      showToast('请同时填写英文术语与中文标准译法', 'error');
+      return;
+    }
+    if (!Array.isArray(state.settings.glossary)) state.settings.glossary = [];
+    const existing = state.settings.glossary.find((g) => g.source.toLowerCase() === src.toLowerCase());
+    if (existing) {
+      existing.target = tgt;
+      existing.enabled = true;
+    } else {
+      state.settings.glossary.unshift({ source: src, target: tgt, note: '自定义', enabled: true });
+    }
+    el.newTermSourceInput.value = '';
+    el.newTermTargetInput.value = '';
+    postHost({ type: 'saveGlossary', entries: state.settings.glossary });
+    renderGlossarySettings();
+    showToast(`已保存术语：${src} → ${tgt}`, 'success');
+  };
+
+  el.btnAddSingleTerm.addEventListener('click', addSingleTerm);
+  el.newTermTargetInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addSingleTerm();
+    }
+  });
+
+  el.glossarySearchInput.addEventListener('input', () => {
+    state.glossarySearchQuery = el.glossarySearchInput.value;
+    renderGlossaryList();
   });
 
   el.btnRecordSpeakHotkey.addEventListener('click', (e) => {
@@ -1770,6 +2202,49 @@
           el.azureTestMsg.textContent = msg.message;
           break;
 
+        case 'azureSpeechTestResult':
+          el.azureSpeechTestMsg.className = `provider-test-msg ${msg.ok ? 'ok' : 'err'}`;
+          el.azureSpeechTestMsg.textContent = msg.message;
+          break;
+
+        case 'terminologyAiTestResult':
+          el.termAiTestMsg.className = `provider-test-msg ${msg.ok ? 'ok' : 'err'}`;
+          el.termAiTestMsg.textContent = msg.message;
+          break;
+
+        case 'extractTermsResult': {
+          state.extractingTerms = false;
+          el.btnExtractTerms.classList.remove('speaking');
+          el.extractBtnText.textContent = '提术语';
+          el.btnRunAiExtract.textContent = 'AI 自动整理并入库';
+
+          if (!msg.ok) {
+            if (msg.origin === 'settings') {
+              el.termExtractMsg.className = 'provider-test-msg err';
+              el.termExtractMsg.textContent = msg.message || 'AI 术语整理失败';
+            } else {
+              showToast(msg.message || 'AI 术语提取失败（请先在设置中配置 AI 术语接口）', 'error');
+            }
+            break;
+          }
+
+          const sample = (msg.extracted || []).slice(0, 4).map((t) => `${t.source}→${t.target}`).join('、');
+          const summary = msg.addedCount > 0
+            ? `AI 已自动入库 ${msg.addedCount} 条新术语（库内共 ${msg.totalCount} 条）：${sample}`
+            : `AI 识别到 ${(msg.extracted || []).length} 条术语，均已在库中（共 ${msg.totalCount} 条）`;
+
+          if (msg.origin === 'settings') {
+            el.termExtractMsg.className = 'provider-test-msg ok';
+            el.termExtractMsg.textContent = summary;
+          } else {
+            showToast(msg.addedCount > 0 ? `已入库 ${msg.addedCount} 条新术语，正在用新词库重译…` : '相关术语已在库中', 'success');
+            if (msg.retranslateAfter && msg.addedCount > 0) {
+              retranslateCurrent();
+            }
+          }
+          break;
+        }
+
         case 'tencentTestResult':
           el.tencentTestMsg.className = `provider-test-msg ${msg.ok ? 'ok' : 'err'}`;
           el.tencentTestMsg.textContent = msg.message;
@@ -1840,7 +2315,7 @@
       });
     }
     if (params.get('settings') === '1') {
-      openSettings();
+      openSettings(params.get('tab') || 'appearance');
     }
   }
 })();

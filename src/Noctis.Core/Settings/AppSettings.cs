@@ -21,6 +21,16 @@ public sealed class AzureTranslatorConfig
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
 }
 
+public sealed class AzureSpeechConfig
+{
+    public string ApiKey { get; set; } = string.Empty;
+    public string Region { get; set; } = "eastasia";
+    public string Voice { get; set; } = "zh-CN-XiaoxiaoMultilingualNeural";
+    public string Style { get; set; } = "default";
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(Region);
+}
+
 public sealed class TencentTranslatorConfig
 {
     public string SecretId { get; set; } = string.Empty;
@@ -41,6 +51,29 @@ public sealed class LlmProviderConfig
     public string PromptPreset { get; set; } = "academic";
     public string CustomPrompt { get; set; } = string.Empty;
     public double Temperature { get; set; } = 0.2;
+}
+
+public sealed class GlossaryEntry
+{
+    public string Source { get; set; } = string.Empty;
+    public string Target { get; set; } = string.Empty;
+    public string Note { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class TerminologyAiConfig
+{
+    /// <summary>"custom" | "provider"</summary>
+    public string Mode { get; set; } = "custom";
+    public string ProviderId { get; set; } = string.Empty;
+    public string BaseUrl { get; set; } = "https://api.deepseek.com/v1";
+    public string ApiKey { get; set; } = string.Empty;
+    public string Model { get; set; } = "deepseek-chat";
+
+    public bool IsCustomConfigured =>
+        !string.IsNullOrWhiteSpace(BaseUrl)
+        && !string.IsNullOrWhiteSpace(Model)
+        && (!string.IsNullOrWhiteSpace(ApiKey) || Translation.OpenAiCompatibleEngine.IsLocalUrl(BaseUrl));
 }
 
 public sealed class AppSettings
@@ -71,7 +104,7 @@ public sealed class AppSettings
     public string TargetLanguage { get; set; } = "auto";
     public string ActiveEngineId { get; set; } = "bilibili";
 
-    /// <summary>"melo" | "system"</summary>
+    /// <summary>"azure" | "melo" | "system"</summary>
     public string TtsEngine { get; set; } = "melo";
     /// <summary>Optional custom directory for local MeloTTS (sherpa-onnx vits-melo-tts-zh_en) model files.</summary>
     public string TtsModelPath { get; set; } = string.Empty;
@@ -80,10 +113,19 @@ public sealed class AppSettings
     /// <summary>Global hotkey to play/stop reading the current translation (e.g. "Alt+S", empty to disable).</summary>
     public string SpeakHotkey { get; set; } = "Alt+S";
 
+    /// <summary>Enable dynamic terminology intervention during translation.</summary>
+    public bool GlossaryEnabled { get; set; } = true;
+    /// <summary>"general" | "hvac" | "thermal" | "custom"</summary>
+    public string TranslationDomain { get; set; } = "general";
+    public string CustomDomainDescription { get; set; } = string.Empty;
+    public List<GlossaryEntry> Glossary { get; set; } = [];
+    public TerminologyAiConfig TerminologyAi { get; set; } = new();
+
     public WindowBounds PanelBounds { get; set; } = new() { Width = 420, Height = 640 };
     public WindowBounds MiniBounds { get; set; } = new() { Width = 560, Height = 124 };
 
     public AzureTranslatorConfig Azure { get; set; } = new();
+    public AzureSpeechConfig AzureSpeech { get; set; } = new();
     public TencentTranslatorConfig Tencent { get; set; } = new();
     public List<LlmProviderConfig> LlmProviders { get; set; } = [];
 
@@ -156,8 +198,14 @@ public sealed class SettingsStore
         if (s.Azure is not null && !string.IsNullOrWhiteSpace(s.Azure.ApiKey))
             s.Azure.ApiKey = SecretProtector.Protect(s.Azure.ApiKey);
 
+        if (s.AzureSpeech is not null && !string.IsNullOrWhiteSpace(s.AzureSpeech.ApiKey))
+            s.AzureSpeech.ApiKey = SecretProtector.Protect(s.AzureSpeech.ApiKey);
+
         if (s.Tencent is not null && !string.IsNullOrWhiteSpace(s.Tencent.SecretKey))
             s.Tencent.SecretKey = SecretProtector.Protect(s.Tencent.SecretKey);
+
+        if (s.TerminologyAi is not null && !string.IsNullOrWhiteSpace(s.TerminologyAi.ApiKey))
+            s.TerminologyAi.ApiKey = SecretProtector.Protect(s.TerminologyAi.ApiKey);
 
         if (s.LlmProviders is not null)
         {
@@ -174,8 +222,14 @@ public sealed class SettingsStore
         if (s.Azure is not null && !string.IsNullOrWhiteSpace(s.Azure.ApiKey))
             s.Azure.ApiKey = SecretProtector.Unprotect(s.Azure.ApiKey);
 
+        if (s.AzureSpeech is not null && !string.IsNullOrWhiteSpace(s.AzureSpeech.ApiKey))
+            s.AzureSpeech.ApiKey = SecretProtector.Unprotect(s.AzureSpeech.ApiKey);
+
         if (s.Tencent is not null && !string.IsNullOrWhiteSpace(s.Tencent.SecretKey))
             s.Tencent.SecretKey = SecretProtector.Unprotect(s.Tencent.SecretKey);
+
+        if (s.TerminologyAi is not null && !string.IsNullOrWhiteSpace(s.TerminologyAi.ApiKey))
+            s.TerminologyAi.ApiKey = SecretProtector.Unprotect(s.TerminologyAi.ApiKey);
 
         if (s.LlmProviders is not null)
         {
@@ -202,7 +256,7 @@ public sealed class SettingsStore
         s.Theme = s.Theme is "dark" or "light" ? s.Theme : "dark";
         s.WindowMode = s.WindowMode is "panel" or "mini" ? s.WindowMode : "panel";
         s.DockSide = s.DockSide is "none" or "right" or "left" ? s.DockSide : "none";
-        s.TtsEngine = s.TtsEngine is "melo" or "system" ? s.TtsEngine : "melo";
+        s.TtsEngine = s.TtsEngine is "azure" or "melo" or "system" ? s.TtsEngine : "melo";
         s.TtsModelPath = (s.TtsModelPath ?? string.Empty).Trim();
         s.TtsSpeed = double.IsFinite(s.TtsSpeed) ? Math.Clamp(Math.Round(s.TtsSpeed, 2), 0.7, 1.5) : 1.0;
         s.SpeakHotkey = s.SpeakHotkey is null
@@ -215,11 +269,41 @@ public sealed class SettingsStore
         s.Azure ??= new AzureTranslatorConfig();
         s.Azure.ApiKey ??= string.Empty;
         s.Azure.Region = string.IsNullOrWhiteSpace(s.Azure.Region) ? "global" : s.Azure.Region.Trim();
+        s.AzureSpeech ??= new AzureSpeechConfig();
+        s.AzureSpeech.ApiKey ??= string.Empty;
+        s.AzureSpeech.Region = string.IsNullOrWhiteSpace(s.AzureSpeech.Region) ? "eastasia" : s.AzureSpeech.Region.Trim();
+        s.AzureSpeech.Voice = string.IsNullOrWhiteSpace(s.AzureSpeech.Voice) ? "zh-CN-XiaoxiaoMultilingualNeural" : s.AzureSpeech.Voice.Trim();
+        s.AzureSpeech.Style = string.IsNullOrWhiteSpace(s.AzureSpeech.Style) ? "default" : s.AzureSpeech.Style.Trim();
         s.Tencent ??= new TencentTranslatorConfig();
         s.Tencent.SecretId ??= string.Empty;
         s.Tencent.SecretKey ??= string.Empty;
         s.Tencent.Region = string.IsNullOrWhiteSpace(s.Tencent.Region) ? "ap-beijing" : s.Tencent.Region.Trim();
         s.LlmProviders ??= [];
+        s.TranslationDomain = s.TranslationDomain is "general" or "hvac" or "thermal" or "custom"
+            ? s.TranslationDomain
+            : "general";
+        s.CustomDomainDescription = (s.CustomDomainDescription ?? string.Empty).Trim();
+        s.Glossary ??= [];
+        s.Glossary = s.Glossary
+            .Where(g => g is not null && !string.IsNullOrWhiteSpace(g.Source) && !string.IsNullOrWhiteSpace(g.Target))
+            .Select(g => new GlossaryEntry
+            {
+                Source = g.Source.Trim(),
+                Target = g.Target.Trim(),
+                Note = (g.Note ?? string.Empty).Trim(),
+                Enabled = g.Enabled
+            })
+            .ToList();
+        s.TerminologyAi ??= new TerminologyAiConfig();
+        s.TerminologyAi.Mode = s.TerminologyAi.Mode is "provider" or "custom" ? s.TerminologyAi.Mode : "custom";
+        s.TerminologyAi.ProviderId = (s.TerminologyAi.ProviderId ?? string.Empty).Trim();
+        s.TerminologyAi.BaseUrl = string.IsNullOrWhiteSpace(s.TerminologyAi.BaseUrl)
+            ? "https://api.deepseek.com/v1"
+            : s.TerminologyAi.BaseUrl.Trim();
+        s.TerminologyAi.ApiKey ??= string.Empty;
+        s.TerminologyAi.Model = string.IsNullOrWhiteSpace(s.TerminologyAi.Model)
+            ? "deepseek-chat"
+            : s.TerminologyAi.Model.Trim();
 
         string fallbackEngine = s.Azure.IsConfigured ? "azure"
             : s.Tencent.IsConfigured ? "tencent"

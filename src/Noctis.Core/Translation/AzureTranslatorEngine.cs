@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Noctis.Core.Settings;
+using Noctis.Core.Terminology;
 using Noctis.Core.Text;
 
 namespace Noctis.Core.Translation;
@@ -14,15 +15,17 @@ public sealed class AzureTranslatorEngine : ITranslationEngine
     private const string Endpoint = "https://api.cognitive.microsofttranslator.com/translate";
     private readonly HttpClient _http;
     private readonly AzureTranslatorConfig _config;
+    private readonly TranslationGlossaryContext _glossaryContext;
 
     public string Id => "azure";
     public string Name => "Azure 官方无痕";
     public bool SupportsStreaming => false;
 
-    public AzureTranslatorEngine(HttpClient httpClient, AzureTranslatorConfig config)
+    public AzureTranslatorEngine(HttpClient httpClient, AzureTranslatorConfig config, TranslationGlossaryContext? glossaryContext = null)
     {
         _http = httpClient;
         _config = config;
+        _glossaryContext = glossaryContext ?? TranslationGlossaryContext.Empty;
     }
 
     public async Task<(string TranslatedText, string DetectedLanguage)> TranslateAsync(
@@ -41,11 +44,20 @@ public sealed class AzureTranslatorEngine : ITranslationEngine
             ? string.Empty
             : LanguageHelper.Find(sourceLang).BingCode;
 
+        string payloadText = text;
+        if (_glossaryContext.HasTerms)
+        {
+            // Azure Dynamic Dictionary requires an explicit `from` language parameter.
+            if (string.IsNullOrEmpty(fromCode))
+                fromCode = LanguageHelper.IsPredominantlyChinese(text) ? "zh-Hans" : "en";
+            payloadText = GlossaryEngine.AnnotateForAzureDynamicDictionary(text, _glossaryContext.MatchedTerms);
+        }
+
         string url = string.IsNullOrEmpty(fromCode)
             ? $"{Endpoint}?api-version=3.0&to={Uri.EscapeDataString(toCode)}"
             : $"{Endpoint}?api-version=3.0&from={Uri.EscapeDataString(fromCode)}&to={Uri.EscapeDataString(toCode)}";
 
-        string payload = JsonSerializer.Serialize(new[] { new { Text = text } });
+        string payload = JsonSerializer.Serialize(new[] { new { Text = payloadText } });
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")

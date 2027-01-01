@@ -1,3 +1,5 @@
+using Noctis.Core.Terminology;
+
 namespace Noctis.Core.Translation;
 
 public sealed record EngineDescriptor(
@@ -20,7 +22,8 @@ public sealed record TranslationResult(
     string EngineName,
     string DetectedSourceLanguage,
     string ResolvedTargetLanguage,
-    long ElapsedMs);
+    long ElapsedMs,
+    IReadOnlyList<MatchedGlossaryTerm>? MatchedTerms = null);
 
 public interface ITranslationEngine
 {

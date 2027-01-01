@@ -1,6 +1,8 @@
 using Noctis.Core.Input;
 using Noctis.Core.Security;
 using Noctis.Core.Settings;
+using Noctis.Core.Speech;
+using Noctis.Core.Terminology;
 using Noctis.Core.Text;
 using Noctis.Core.Translation;
 
@@ -229,6 +231,8 @@ Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering
         var store = new SettingsStore(tempFile);
         var s = AppSettings.CreateDefault();
         s.Azure.ApiKey = "azure-secret-xyz";
+        s.AzureSpeech.ApiKey = "azure-speech-secret-555";
+        s.TerminologyAi.ApiKey = "term-ai-secret-777";
         s.Tencent.SecretId = "AKID-public";
         s.Tencent.SecretKey = "tencent-secret-uvw";
         s.LlmProviders.Add(new LlmProviderConfig { Id = "p1", Name = "DS", ApiKey = "llm-secret-123" });
@@ -237,6 +241,8 @@ Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering
         // Verify disk JSON never stores plaintext secrets
         string diskJson = File.ReadAllText(tempFile);
         AssertTrue(!diskJson.Contains("azure-secret-xyz", StringComparison.Ordinal), "Azure key leaked in plaintext!");
+        AssertTrue(!diskJson.Contains("azure-speech-secret-555", StringComparison.Ordinal), "Azure Speech key leaked in plaintext!");
+        AssertTrue(!diskJson.Contains("term-ai-secret-777", StringComparison.Ordinal), "Terminology AI key leaked in plaintext!");
         AssertTrue(!diskJson.Contains("tencent-secret-uvw", StringComparison.Ordinal), "Tencent key leaked in plaintext!");
         AssertTrue(!diskJson.Contains("llm-secret-123", StringComparison.Ordinal), "LLM key leaked in plaintext!");
         AssertTrue(diskJson.Contains("dpapi:", StringComparison.Ordinal), "Expected dpapi: prefix on disk");
@@ -245,6 +251,8 @@ Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering
         AssertEqual("azure-secret-xyz", s.Azure.ApiKey);
         var reloaded = store.Load();
         AssertEqual("azure-secret-xyz", reloaded.Azure.ApiKey);
+        AssertEqual("azure-speech-secret-555", reloaded.AzureSpeech.ApiKey);
+        AssertEqual("term-ai-secret-777", reloaded.TerminologyAi.ApiKey);
         AssertEqual("tencent-secret-uvw", reloaded.Tencent.SecretKey);
         AssertEqual("llm-secret-123", reloaded.LlmProviders[0].ApiKey);
     }
@@ -281,6 +289,68 @@ Run("HotkeySpec parses modifiers, function keys, and rejects bare letters", () =
 
     AssertTrue(!HotkeySpec.TryParse("S", out _, out _), "Bare letter S must be rejected");
     AssertEqual("", HotkeySpec.NormalizeOrDefault("", "Alt+S"), "Empty string disables hotkey");
+});
+
+Run("AzureSpeechEngine builds valid escaped SSML and normalizes regions", () =>
+{
+    AssertEqual("eastasia", AzureSpeechEngine.NormalizeRegion("东亚"));
+    AssertEqual("", AzureSpeechEngine.NormalizeRegion("global"));
+    AssertEqual("https://eastasia.tts.speech.microsoft.com/cognitiveservices/v1", AzureSpeechEngine.BuildEndpoint("East Asia"));
+    AssertEqual("+15%", AzureSpeechEngine.FormatRatePercent(1.15));
+    AssertEqual("-10%", AzureSpeechEngine.FormatRatePercent(0.9));
+
+    string ssml = AzureSpeechEngine.BuildSsml("a < b & c > d", "zh-CN-XiaoxiaoNeural", "newscast", 1.1);
+    AssertTrue(ssml.Contains("zh-CN-XiaoxiaoNeural"), "Voice must be included");
+    AssertTrue(ssml.Contains("style=\"newscast\""), "Style must be wrapped");
+    AssertTrue(ssml.Contains("rate=\"+10%\""), "Rate must be formatted");
+    AssertTrue(ssml.Contains("a &lt; b &amp; c &gt; d"), "XML special chars must be escaped");
+});
+
+Run("GlossaryEngine matches boundaries, formats Azure Dynamic Dictionary, and parses AI output", () =>
+{
+    var pack = GlossaryEngine.GetHvacStarterPack();
+    AssertTrue(pack.Count >= 60, "HVAC starter pack should contain 60+ curated terms");
+
+    var custom = new List<GlossaryEntry>
+    {
+        new() { Source = "COP", Target = "性能系数 (COP)", Note = "暖通" },
+        new() { Source = "building envelope", Target = "围护结构", Note = "暖通" },
+        new() { Source = "ground-source heat pump", Target = "地源热泵", Note = "热泵" },
+        new() { Source = "heat pump", Target = "热泵", Note = "热泵" }
+    };
+
+    // Word boundary check: "scope" must NOT trigger "COP"
+    var m1 = GlossaryEngine.MatchTerms("The scope covers building envelope and ground-source heat pump efficiency.", custom);
+    AssertTrue(m1.All(t => !t.Source.Equals("COP", StringComparison.OrdinalIgnoreCase)), "COP must not match inside 'scope'");
+    AssertTrue(m1.Any(t => t.Source == "building envelope"), "Should match building envelope");
+    AssertEqual("ground-source heat pump", m1[0].Source, "Longest term should match first");
+
+    // Azure Dynamic Dictionary non-overlapping annotation
+    string annotated = GlossaryEngine.AnnotateForAzureDynamicDictionary(
+        "The building envelope works with a ground-source heat pump.",
+        m1);
+    AssertTrue(annotated.Contains("<mstrans:dictionary translation=\"围护结构\">building envelope</mstrans:dictionary>"), "Building envelope should be wrapped");
+    AssertTrue(annotated.Contains("<mstrans:dictionary translation=\"地源热泵\">ground-source heat pump</mstrans:dictionary>"), "Longer phrase should be wrapped without nested tags");
+    AssertTrue(!annotated.Contains("<mstrans:dictionary translation=\"热泵\">"), "Shorter overlapping term must not nest inside longer span");
+
+    // LLM prompt injection includes domain + matched glossary
+    var ctx = new TranslationGlossaryContext("Subject domain: HVAC", m1);
+    string sysPrompt = OpenAiCompatibleEngine.BuildSystemPrompt(new LlmProviderConfig { Model = "demonbyron/HY-MT1.5-7B" }, "Simplified Chinese", ctx);
+    AssertTrue(sysPrompt.Contains("Subject domain: HVAC"), "Domain prompt should be injected");
+    AssertTrue(sysPrompt.Contains("building envelope => 围护结构"), "Matched term should be injected");
+
+    // AI JSON + fenced markdown + bulk parser
+    var parsed1 = AiTerminologyService.ParseExtractedTerms("```json\n[{\"source\":\"plenum\",\"target\":\"静压箱\",\"note\":\"风系统\"},{\"source\":\"damper\",\"target\":\"风阀\",\"note\":\"风系统\"}]\n```");
+    AssertEqual(2, parsed1.Count);
+    AssertEqual("静压箱", parsed1[0].Target);
+
+    var parsed2 = AiTerminologyService.ParseExtractedTerms("{\"terms\":[{\"en\":\"psychrometric chart\",\"zh\":\"焓湿图\"}]}");
+    AssertEqual(1, parsed2.Count);
+    AssertEqual("焓湿图", parsed2[0].Target);
+
+    var (merged, added, _) = GlossaryEngine.MergeEntries(custom, parsed1);
+    AssertEqual(2, added);
+    AssertEqual(6, merged.Count);
 });
 
 Console.WriteLine($"\nResult: {passed} passed, {failed} failed.");
