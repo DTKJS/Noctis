@@ -73,6 +73,7 @@
       ttsModelPath: '',
       ttsSpeed: 1.0,
       ttsSkipBrackets: true,
+      autoSpeakEnabled: false,
       speakHotkey: 'Alt+S',
       glossaryEnabled: true,
       translationDomain: 'general',
@@ -180,6 +181,7 @@
     toggleAutoSelect: $('toggleAutoSelect'),
     toggleClipboard: $('toggleClipboard'),
     togglePdfClean: $('togglePdfClean'),
+    toggleAutoSpeak: $('toggleAutoSpeak'),
     btnSendTranslate: $('btnSendTranslate'),
 
     sourceInput: $('sourceInput'),
@@ -258,6 +260,7 @@
     ttsSpeedSlider: $('ttsSpeedSlider'),
     ttsSpeedValue: $('ttsSpeedValue'),
     chkTtsSkipBrackets: $('chkTtsSkipBrackets'),
+    chkAutoSpeak: $('chkAutoSpeak'),
     speakHotkeyDesc: $('speakHotkeyDesc'),
     btnRecordSpeakHotkey: $('btnRecordSpeakHotkey'),
     speakHotkeyKeys: $('speakHotkeyKeys'),
@@ -488,6 +491,7 @@
     el.toggleAutoSelect.classList.toggle('active', Boolean(s.autoSelectEnabled));
     el.toggleClipboard.classList.toggle('active', Boolean(s.clipboardWatchEnabled));
     el.togglePdfClean.classList.toggle('active', Boolean(s.pdfCleanEnabled));
+    el.toggleAutoSpeak.classList.toggle('active', Boolean(s.autoSpeakEnabled));
     el.btnMiniAutoSelect.classList.toggle('active', Boolean(s.autoSelectEnabled));
     el.btnMiniClipboard.classList.toggle('active', Boolean(s.clipboardWatchEnabled));
 
@@ -659,6 +663,7 @@
     el.ttsSpeedSlider.value = String(speed);
     el.ttsSpeedValue.textContent = speed.toFixed(2);
     el.chkTtsSkipBrackets.checked = s.ttsSkipBrackets !== false;
+    el.chkAutoSpeak.checked = Boolean(s.autoSpeakEnabled);
 
     const ts = state.ttsStatus || {};
     if (ts.available) {
@@ -1373,6 +1378,10 @@
     }
 
     scheduleMiniResize();
+
+    if (state.settings.autoSpeakEnabled && state.currentTranslation.trim() && msg.requestId > 0) {
+      startSpeak('result', state.currentTranslation);
+    }
   }
 
   function showResultError(msg) {
@@ -1651,12 +1660,18 @@
   const toggleAuto = () => updateSettings({ autoSelectEnabled: !state.settings.autoSelectEnabled });
   const toggleClip = () => updateSettings({ clipboardWatchEnabled: !state.settings.clipboardWatchEnabled });
   const togglePdf = () => updateSettings({ pdfCleanEnabled: !state.settings.pdfCleanEnabled });
+  const toggleAutoSpeak = () => {
+    const next = !state.settings.autoSpeakEnabled;
+    updateSettings({ autoSpeakEnabled: next });
+    showToast(next ? '已开启翻译后自动朗读' : '已关闭翻译后自动朗读', 'info');
+  };
 
   el.toggleAutoSelect.addEventListener('click', toggleAuto);
   el.btnMiniAutoSelect.addEventListener('click', toggleAuto);
   el.toggleClipboard.addEventListener('click', toggleClip);
   el.btnMiniClipboard.addEventListener('click', toggleClip);
   el.togglePdfClean.addEventListener('click', togglePdf);
+  el.toggleAutoSpeak.addEventListener('click', toggleAutoSpeak);
 
   // Popovers
   el.btnEnginePicker.addEventListener('click', (e) => {
@@ -1824,6 +1839,10 @@
 
   el.chkTtsSkipBrackets.addEventListener('change', () => {
     updateSettings({ ttsSkipBrackets: el.chkTtsSkipBrackets.checked });
+  });
+
+  el.chkAutoSpeak.addEventListener('change', () => {
+    updateSettings({ autoSpeakEnabled: el.chkAutoSpeak.checked });
   });
 
   el.btnBrowseTtsModel.addEventListener('click', () => {

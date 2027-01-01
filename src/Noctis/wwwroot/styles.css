@@ -738,13 +738,23 @@ body[data-theme="light"] .tts-highlight {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.composer-left, .composer-right {
+.composer-left {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .dropdown-wrap { position: relative; }
@@ -851,6 +861,12 @@ body[data-theme="light"] .tts-highlight {
   color: var(--warning);
   background: var(--warning-soft);
   border-color: rgba(253, 214, 99, 0.30);
+}
+
+#toggleAutoSpeak.active {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: rgba(129, 201, 149, 0.34);
 }
 
 /* Antigravity Circular Send Button */

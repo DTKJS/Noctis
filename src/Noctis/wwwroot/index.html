@@ -319,6 +319,7 @@
               <button class="chip-toggle" id="toggleAutoSelect" type="button" data-tip="划词即译（鼠标划选自动翻译）">划词</button>
               <button class="chip-toggle" id="toggleClipboard" type="button" data-tip="剪贴板监听（Ctrl+C 即译）">剪贴板</button>
               <button class="chip-toggle" id="togglePdfClean" type="button" data-tip="自动修复 PDF 断行、连字符与连字">PDF</button>
+              <button class="chip-toggle" id="toggleAutoSpeak" type="button" data-tip="自动朗读（翻译完成后自动播放一轮译文）">自读</button>
               <button class="send-btn" id="btnSendTranslate" type="button" data-tip="翻译 (Enter)" aria-label="翻译">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="12" y1="19" x2="12" y2="5"/>
@@ -519,6 +520,17 @@
               </div>
               <label class="switch">
                 <input type="checkbox" id="chkTtsSkipBrackets" checked />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">翻译完成后自动朗读</div>
+                <div class="setting-desc">与主界面底部「自读」开关同步，译文生成后自动朗读一轮</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chkAutoSpeak" />
                 <span class="switch-track"></span>
               </label>
             </div>

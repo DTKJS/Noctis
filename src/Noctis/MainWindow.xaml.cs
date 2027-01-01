@@ -577,6 +577,8 @@ public partial class MainWindow : Window
             _settings.TtsSpeed = Math.Clamp(Math.Round(tsp.GetDouble(), 2), 0.7, 1.5);
         if (patch.TryGetProperty("ttsSkipBrackets", out var tsb))
             _settings.TtsSkipBrackets = tsb.GetBoolean();
+        if (patch.TryGetProperty("autoSpeakEnabled", out var ase))
+            _settings.AutoSpeakEnabled = ase.GetBoolean();
         if (patch.TryGetProperty("glossaryEnabled", out var ge))
             _settings.GlossaryEnabled = ge.GetBoolean();
         if (patch.TryGetProperty("translationDomain", out var td) && td.GetString() is { } tdStr)

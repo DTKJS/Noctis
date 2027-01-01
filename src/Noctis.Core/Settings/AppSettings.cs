@@ -112,6 +112,8 @@ public sealed class AppSettings
     public double TtsSpeed { get; set; } = 1.0;
     /// <summary>Skip paired parenthetical/bracketed content ((), （）, [], 【】) during TTS playback.</summary>
     public bool TtsSkipBrackets { get; set; } = true;
+    /// <summary>Automatically speak translated text once each translation completes.</summary>
+    public bool AutoSpeakEnabled { get; set; } = false;
     /// <summary>Global hotkey to play/stop reading the current translation (e.g. "Alt+S", empty to disable).</summary>
     public string SpeakHotkey { get; set; } = "Alt+S";
 
