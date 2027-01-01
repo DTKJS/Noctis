@@ -72,6 +72,7 @@
       ttsEngine: 'melo',
       ttsModelPath: '',
       ttsSpeed: 1.0,
+      ttsSkipBrackets: true,
       speakHotkey: 'Alt+S',
       glossaryEnabled: true,
       translationDomain: 'general',
@@ -129,6 +130,8 @@
       audioCtx: null,
       nextStartTime: 0,
       activeSources: [],
+      highlightTimers: [],
+      activeHighlightTarget: '',
       pendingDecodes: 0,
       decodeChain: Promise.resolve(),
       notifiedFallback: false
@@ -254,6 +257,7 @@
     ttsEngineSegmented: $('ttsEngineSegmented'),
     ttsSpeedSlider: $('ttsSpeedSlider'),
     ttsSpeedValue: $('ttsSpeedValue'),
+    chkTtsSkipBrackets: $('chkTtsSkipBrackets'),
     speakHotkeyDesc: $('speakHotkeyDesc'),
     btnRecordSpeakHotkey: $('btnRecordSpeakHotkey'),
     speakHotkeyKeys: $('speakHotkeyKeys'),
@@ -654,6 +658,7 @@
     const speed = Number(s.ttsSpeed || 1.0);
     el.ttsSpeedSlider.value = String(speed);
     el.ttsSpeedValue.textContent = speed.toFixed(2);
+    el.chkTtsSkipBrackets.checked = s.ttsSkipBrackets !== false;
 
     const ts = state.ttsStatus || {};
     if (ts.available) {
@@ -889,9 +894,66 @@
     return bytes.buffer;
   }
 
+  function clearHighlightTimers() {
+    for (const id of state.tts.highlightTimers) {
+      clearTimeout(id);
+    }
+    state.tts.highlightTimers = [];
+  }
+
+  function clearSpokenHighlight() {
+    const prev = state.tts.activeHighlightTarget;
+    state.tts.activeHighlightTarget = '';
+    if (prev === 'result' && el.resultText) {
+      el.resultText.textContent = state.currentTranslation || '';
+    } else if (prev === 'source' && el.sourceBubbleText) {
+      el.sourceBubbleText.textContent = state.currentSourceText || '';
+    }
+  }
+
+  function highlightSpokenSpan(target, start, length) {
+    if (target !== 'result' && target !== 'source') return;
+
+    const container = target === 'result' ? el.resultText : el.sourceBubbleText;
+    const fullText = target === 'result' ? (state.currentTranslation || '') : (state.currentSourceText || '');
+    if (!container || !fullText) return;
+
+    // If switching highlighted target, restore the previous container first
+    if (state.tts.activeHighlightTarget && state.tts.activeHighlightTarget !== target) {
+      clearSpokenHighlight();
+    }
+
+    const s = Math.max(0, Math.min(fullText.length, Number(start) || 0));
+    const e = Math.max(s, Math.min(fullText.length, s + (Number(length) || 0)));
+    if (e <= s) return;
+
+    const frag = document.createDocumentFragment();
+    if (s > 0) frag.appendChild(document.createTextNode(fullText.slice(0, s)));
+
+    const mark = document.createElement('mark');
+    mark.className = 'tts-highlight';
+    mark.textContent = fullText.slice(s, e);
+    frag.appendChild(mark);
+
+    if (e < fullText.length) frag.appendChild(document.createTextNode(fullText.slice(e)));
+
+    container.textContent = '';
+    container.appendChild(frag);
+    state.tts.activeHighlightTarget = target;
+
+    // Smoothly keep the actively spoken sentence in view without jittering short text
+    if (target === 'result' || !state.settings.sourceCollapsed) {
+      try {
+        mark.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      } catch {}
+    }
+  }
+
   function maybeFinishTts(reqId) {
     if (reqId !== state.tts.requestId) return;
     if (state.tts.synthesisDone && state.tts.pendingDecodes === 0 && state.tts.activeSources.length === 0) {
+      clearHighlightTimers();
+      clearSpokenHighlight();
       state.tts.status = 'idle';
       state.tts.target = '';
       state.tts.nextStartTime = 0;
@@ -901,6 +963,8 @@
 
   function stopSpeak(notifyHost = true) {
     state.tts.requestId++;
+    clearHighlightTimers();
+    clearSpokenHighlight();
     state.tts.status = 'idle';
     state.tts.target = '';
     state.tts.synthesisDone = false;
@@ -927,8 +991,8 @@
   }
 
   function startSpeak(target, rawText) {
-    const text = (rawText || '').trim();
-    if (!text) return;
+    const text = rawText || '';
+    if (!text.trim()) return;
 
     // Clicking the active speaker button again stops playback
     if (state.tts.status !== 'idle' && state.tts.target === target) {
@@ -947,8 +1011,10 @@
     if (hasHost && state.settings.ttsEngine !== 'system') {
       ensureAudioContext();
       postHost({ type: 'speak', requestId: reqId, target, text });
+    } else if (hasHost) {
+      postHost({ type: 'speak', requestId: reqId, target, text });
     } else {
-      speakWithSystemFallback(reqId, target, text, 'configured');
+      speakWithSystemFallback(reqId, target, text, 'configured', null);
     }
   }
 
@@ -956,6 +1022,9 @@
     if (msg.requestId !== state.tts.requestId) return;
     state.tts.pendingDecodes++;
     const reqId = msg.requestId;
+    const target = msg.target;
+    const spanStart = msg.start;
+    const spanLength = msg.length;
     const b64 = msg.wavBase64;
 
     state.tts.decodeChain = state.tts.decodeChain.then(async () => {
@@ -979,6 +1048,21 @@
         state.tts.activeSources.push(source);
         renderTtsControls();
 
+        // Schedule sentence highlight right when this chunk actually begins playing out loud
+        if (typeof spanStart === 'number' && typeof spanLength === 'number' && spanLength > 0) {
+          const delayMs = Math.max(0, Math.round((startAt - ctx.currentTime) * 1000));
+          if (delayMs <= 25) {
+            highlightSpokenSpan(target, spanStart, spanLength);
+          } else {
+            const timerId = setTimeout(() => {
+              if (reqId === state.tts.requestId) {
+                highlightSpokenSpan(target, spanStart, spanLength);
+              }
+            }, delayMs);
+            state.tts.highlightTimers.push(timerId);
+          }
+        }
+
         source.onended = () => {
           state.tts.activeSources = state.tts.activeSources.filter((s) => s !== source);
           maybeFinishTts(reqId);
@@ -996,7 +1080,7 @@
     });
   }
 
-  function speakWithSystemFallback(reqId, target, text, reason) {
+  function speakWithSystemFallback(reqId, target, text, reason, serverChunks) {
     if (reqId !== state.tts.requestId) return;
     if (!window.speechSynthesis) {
       stopSpeak(false);
@@ -1009,40 +1093,62 @@
       showToast('未检测到 MeloTTS 模型，已自动切换系统离线语音', 'info');
     }
 
+    const queue = Array.isArray(serverChunks) && serverChunks.length > 0
+      ? serverChunks
+      : [{ text: text.trim(), start: 0, length: text.length }];
+
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      const hasCjk = /[\u4e00-\u9fff]/.test(text);
-      utter.lang = hasCjk ? 'zh-CN' : 'en-US';
-      utter.rate = Math.min(1.5, Math.max(0.7, Number(state.settings.ttsSpeed || 1.0)));
-
       const voices = window.speechSynthesis.getVoices() || [];
-      const prefix = hasCjk ? 'zh' : 'en';
-      const localMatch = voices.find((v) => v.localService && v.lang && v.lang.toLowerCase().startsWith(prefix))
-        || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-      if (localMatch) utter.voice = localMatch;
+      const rate = Math.min(1.5, Math.max(0.7, Number(state.settings.ttsSpeed || 1.0)));
 
-      utter.onstart = () => {
+      const playIndex = (idx) => {
         if (reqId !== state.tts.requestId) return;
+        if (idx >= queue.length) {
+          clearSpokenHighlight();
+          state.tts.status = 'idle';
+          state.tts.target = '';
+          renderTtsControls();
+          return;
+        }
+
+        const item = queue[idx];
+        const utter = new SpeechSynthesisUtterance(item.text || '');
+        const hasCjk = /[\u4e00-\u9fff]/.test(item.text || '');
+        utter.lang = hasCjk ? 'zh-CN' : 'en-US';
+        utter.rate = rate;
+
+        const prefix = hasCjk ? 'zh' : 'en';
+        const localMatch = voices.find((v) => v.localService && v.lang && v.lang.toLowerCase().startsWith(prefix))
+          || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+        if (localMatch) utter.voice = localMatch;
+
+        utter.onstart = () => {
+          if (reqId !== state.tts.requestId) return;
+          state.tts.status = 'playing';
+          renderTtsControls();
+          if (typeof item.start === 'number' && typeof item.length === 'number' && item.length > 0) {
+            highlightSpokenSpan(target, item.start, item.length);
+          }
+        };
+        utter.onend = () => {
+          if (reqId !== state.tts.requestId) return;
+          playIndex(idx + 1);
+        };
+        utter.onerror = () => {
+          if (reqId !== state.tts.requestId) return;
+          clearSpokenHighlight();
+          state.tts.status = 'idle';
+          state.tts.target = '';
+          renderTtsControls();
+        };
+
         state.tts.status = 'playing';
         renderTtsControls();
-      };
-      utter.onend = () => {
-        if (reqId !== state.tts.requestId) return;
-        state.tts.status = 'idle';
-        state.tts.target = '';
-        renderTtsControls();
-      };
-      utter.onerror = () => {
-        if (reqId !== state.tts.requestId) return;
-        state.tts.status = 'idle';
-        state.tts.target = '';
-        renderTtsControls();
+        window.speechSynthesis.speak(utter);
       };
 
-      state.tts.status = 'playing';
-      renderTtsControls();
-      window.speechSynthesis.speak(utter);
+      playIndex(0);
     } catch {
       stopSpeak(false);
     }
@@ -1205,6 +1311,7 @@
   }
 
   function showResultLoading(msg) {
+    if (state.tts.target === 'result') stopSpeak(true);
     state.currentRequestId = msg.requestId;
     state.currentTranslation = '';
     state.isLoading = true;
@@ -1715,6 +1822,10 @@
     updateSettings({ ttsSpeed: speed });
   });
 
+  el.chkTtsSkipBrackets.addEventListener('change', () => {
+    updateSettings({ ttsSkipBrackets: el.chkTtsSkipBrackets.checked });
+  });
+
   el.btnBrowseTtsModel.addEventListener('click', () => {
     postHost({ type: 'browseTtsModel' });
   });
@@ -2158,7 +2269,7 @@
           break;
 
         case 'ttsFallbackSystem':
-          speakWithSystemFallback(msg.requestId, msg.target, msg.text, msg.reason);
+          speakWithSystemFallback(msg.requestId, msg.target, msg.text, msg.reason, msg.chunks);
           break;
 
         case 'ttsError':

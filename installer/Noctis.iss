@@ -3,7 +3,7 @@
 
 #define MyAppName "Noctis"
 #define MyAppDisplayName "Noctis 翻译"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 #define MyAppExeName "Noctis.exe"
 
 [Setup]

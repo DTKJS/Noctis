@@ -110,6 +110,8 @@ public sealed class AppSettings
     public string TtsModelPath { get; set; } = string.Empty;
     /// <summary>TTS playback speed multiplier (0.7 to 1.5).</summary>
     public double TtsSpeed { get; set; } = 1.0;
+    /// <summary>Skip paired parenthetical/bracketed content ((), （）, [], 【】) during TTS playback.</summary>
+    public bool TtsSkipBrackets { get; set; } = true;
     /// <summary>Global hotkey to play/stop reading the current translation (e.g. "Alt+S", empty to disable).</summary>
     public string SpeakHotkey { get; set; } = "Alt+S";
 

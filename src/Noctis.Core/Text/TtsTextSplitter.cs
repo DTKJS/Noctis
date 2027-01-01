@@ -3,9 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace Noctis.Core.Text;
 
+public sealed record TtsChunk(string SpeakText, int Start, int Length);
+
 /// <summary>
-/// Prepares academic/general text for smooth sentence-by-sentence offline TTS synthesis.
-/// Keeps mixed Chinese + English text natural while breaking long paragraphs into fast-starting chunks.
+/// Prepares academic/general text for smooth sentence-by-sentence offline/online TTS synthesis,
+/// preserving exact character offsets (Start, Length) in the original displayed text for
+/// synchronized sentence highlighting and smooth auto-scrolling.
 /// </summary>
 public static partial class TtsTextSplitter
 {
@@ -21,13 +24,34 @@ public static partial class TtsTextSplitter
     [GeneratedRegex(@"[ \t]+")]
     private static partial Regex MultiSpaceRegex();
 
+    [GeneratedRegex(@"\([^()]*\)")]
+    private static partial Regex AsciiParenRegex();
+
+    [GeneratedRegex(@"（[^（）]*）")]
+    private static partial Regex FullwidthParenRegex();
+
+    [GeneratedRegex(@"\[[^\[\]]*\]")]
+    private static partial Regex AsciiSquareBracketRegex();
+
+    [GeneratedRegex(@"【[^【】]*】")]
+    private static partial Regex FullwidthSquareBracketRegex();
+
+    [GeneratedRegex(@"\s+([，。！？；：、,.!?;:])")]
+    private static partial Regex SpaceBeforePunctRegex();
+
+    [GeneratedRegex(@"(?<=[\u4E00-\u9FFF])[ \t]+(?=[\u4E00-\u9FFF])")]
+    private static partial Regex SpaceBetweenCjkRegex();
+
+    [GeneratedRegex(@"^[\s\p{P}\p{S}]+$")]
+    private static partial Regex PunctOnlyRegex();
+
     [GeneratedRegex(@"(?<=[。！？；!?])|(?<=\.)(?=\s|$)")]
     private static partial Regex SentenceBoundaryRegex();
 
     [GeneratedRegex(@"(?<=[，,、;：:])")]
     private static partial Regex ClauseBoundaryRegex();
 
-    public static string Sanitize(string? text)
+    public static string Sanitize(string? text, bool skipBrackets = false)
     {
         if (string.IsNullOrWhiteSpace(text))
             return string.Empty;
@@ -36,133 +60,231 @@ public static partial class TtsTextSplitter
             .Replace("\r\n", "\n")
             .Replace('\r', '\n');
 
+        if (skipBrackets)
+            cleaned = StripPairedBrackets(cleaned);
+
         cleaned = UrlRegex().Replace(cleaned, " ");
         cleaned = MarkdownNoiseRegex().Replace(cleaned, string.Empty);
         cleaned = MultiSpaceRegex().Replace(cleaned, " ");
-        return cleaned.Trim();
+        cleaned = SpaceBetweenCjkRegex().Replace(cleaned, string.Empty);
+        cleaned = SpaceBeforePunctRegex().Replace(cleaned, "$1");
+        cleaned = cleaned.Trim();
+
+        return PunctOnlyRegex().IsMatch(cleaned) ? string.Empty : cleaned;
     }
 
-    public static IReadOnlyList<string> Split(string? text)
+    /// <summary>
+    /// Iteratively removes innermost paired (), （）, [], and 【】 spans (supporting nesting)
+    /// while leaving any unclosed stray bracket harmlessly intact.
+    /// </summary>
+    public static string StripPairedBrackets(string text)
     {
-        string cleaned = Sanitize(text);
-        if (string.IsNullOrEmpty(cleaned))
+        if (string.IsNullOrEmpty(text))
+            return string.Empty;
+
+        string current = text;
+        for (int pass = 0; pass < 6; pass++)
+        {
+            string next = AsciiParenRegex().Replace(current, string.Empty);
+            next = FullwidthParenRegex().Replace(next, string.Empty);
+            next = AsciiSquareBracketRegex().Replace(next, string.Empty);
+            next = FullwidthSquareBracketRegex().Replace(next, string.Empty);
+            if (next.Length == current.Length)
+                break;
+            current = next;
+        }
+        return current;
+    }
+
+    public static IReadOnlyList<string> Split(string? text, bool skipBrackets = false)
+    {
+        return SplitWithSpans(text, skipBrackets).Select(c => c.SpeakText).ToList();
+    }
+
+    public static IReadOnlyList<TtsChunk> SplitWithSpans(string? originalText, bool skipBrackets = false)
+    {
+        if (string.IsNullOrWhiteSpace(originalText))
             return [];
 
-        var rawUnits = new List<string>();
-        foreach (string rawPara in cleaned.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (string.IsNullOrWhiteSpace(rawPara))
-                continue;
+        var rawSpans = new List<(int Start, int End, int ParaIndex)>();
+        int paraIndex = 0;
+        int pos = 0;
+        int len = originalText.Length;
 
-            foreach (string sent in SentenceBoundaryRegex().Split(rawPara))
+        while (pos < len)
+        {
+            int nl = originalText.IndexOf('\n', pos);
+            int paraEnd = nl >= 0 ? nl : len;
+
+            int trimStart = pos;
+            int trimEnd = paraEnd;
+            while (trimStart < trimEnd && char.IsWhiteSpace(originalText[trimStart])) trimStart++;
+            while (trimEnd > trimStart && char.IsWhiteSpace(originalText[trimEnd - 1])) trimEnd--;
+
+            if (trimEnd > trimStart)
             {
-                string trimmed = sent.Trim();
-                if (string.IsNullOrEmpty(trimmed))
+                SplitParagraphIntoSpans(originalText, trimStart, trimEnd, paraIndex, rawSpans);
+                paraIndex++;
+            }
+
+            pos = nl >= 0 ? nl + 1 : len;
+        }
+
+        // Merge tiny adjacent fragments within the same paragraph for natural prosody
+        var merged = new List<(int Start, int End, int ParaIndex)>(rawSpans.Count);
+        foreach (var span in rawSpans)
+        {
+            if (merged.Count > 0)
+            {
+                var prev = merged[^1];
+                int prevLen = prev.End - prev.Start;
+                int combinedLen = span.End - prev.Start;
+                if (prev.ParaIndex == span.ParaIndex && prevLen < MinMergedChunkChars && combinedLen <= MaxChunkChars)
+                {
+                    merged[^1] = (prev.Start, span.End, prev.ParaIndex);
                     continue;
-
-                if (trimmed.Length <= MaxChunkChars)
-                {
-                    rawUnits.Add(trimmed);
-                }
-                else
-                {
-                    SplitLongSentence(trimmed, rawUnits);
                 }
             }
+            merged.Add(span);
         }
 
-        // Merge tiny fragments (e.g. "Fig. 1." or "注：") with the following sentence for smoother prosody
-        var merged = new List<string>(rawUnits.Count);
-        var buffer = new StringBuilder();
-        foreach (string unit in rawUnits)
+        var chunks = new List<TtsChunk>(merged.Count);
+        foreach (var span in merged)
         {
-            if (buffer.Length == 0)
+            int spanLen = span.End - span.Start;
+            if (spanLen <= 0) continue;
+
+            string rawSlice = originalText.Substring(span.Start, spanLen);
+            string speak = Sanitize(rawSlice, skipBrackets);
+            if (!string.IsNullOrEmpty(speak))
+                chunks.Add(new TtsChunk(speak, span.Start, spanLen));
+        }
+
+        return chunks;
+    }
+
+    private static void SplitParagraphIntoSpans(
+        string text,
+        int paraStart,
+        int paraEnd,
+        int paraIndex,
+        List<(int Start, int End, int ParaIndex)> output)
+    {
+        string para = text.Substring(paraStart, paraEnd - paraStart);
+        var boundaries = new List<int> { 0 };
+        foreach (Match m in SentenceBoundaryRegex().Matches(para))
+        {
+            if (m.Index > 0 && m.Index < para.Length && boundaries[^1] != m.Index)
+                boundaries.Add(m.Index);
+        }
+        boundaries.Add(para.Length);
+
+        for (int i = 0; i < boundaries.Count - 1; i++)
+        {
+            int s = paraStart + boundaries[i];
+            int e = paraStart + boundaries[i + 1];
+            TrimSpan(text, ref s, ref e);
+            if (e <= s) continue;
+
+            if (e - s <= MaxChunkChars)
             {
-                buffer.Append(unit);
-            }
-            else if (buffer.Length < MinMergedChunkChars && buffer.Length + unit.Length + 1 <= MaxChunkChars)
-            {
-                if (NeedsSpaceBetween(buffer[^1], unit[0]))
-                    buffer.Append(' ');
-                buffer.Append(unit);
+                output.Add((s, e, paraIndex));
             }
             else
             {
-                merged.Add(buffer.ToString());
-                buffer.Clear();
-                buffer.Append(unit);
+                SplitLongSentenceSpan(text, s, e, paraIndex, output);
             }
         }
-
-        if (buffer.Length > 0)
-            merged.Add(buffer.ToString());
-
-        return merged;
     }
 
-    private static void SplitLongSentence(string sentence, List<string> output)
+    private static void SplitLongSentenceSpan(
+        string text,
+        int sentStart,
+        int sentEnd,
+        int paraIndex,
+        List<(int Start, int End, int ParaIndex)> output)
     {
-        var clauses = ClauseBoundaryRegex().Split(sentence);
-        var current = new StringBuilder();
-
-        foreach (string rawClause in clauses)
+        string sentence = text.Substring(sentStart, sentEnd - sentStart);
+        var cuts = new List<int> { 0 };
+        foreach (Match m in ClauseBoundaryRegex().Matches(sentence))
         {
-            string clause = rawClause.Trim();
-            if (string.IsNullOrEmpty(clause))
-                continue;
+            if (m.Index > 0 && m.Index < sentence.Length && cuts[^1] != m.Index)
+                cuts.Add(m.Index);
+        }
+        cuts.Add(sentence.Length);
 
-            if (current.Length > 0 && current.Length + clause.Length + 1 > MaxChunkChars)
+        int groupStart = -1;
+        int groupEnd = -1;
+
+        for (int i = 0; i < cuts.Count - 1; i++)
+        {
+            int cStart = sentStart + cuts[i];
+            int cEnd = sentStart + cuts[i + 1];
+            TrimSpan(text, ref cStart, ref cEnd);
+            if (cEnd <= cStart) continue;
+
+            if (groupStart >= 0 && cEnd - groupStart > MaxChunkChars)
             {
-                output.Add(current.ToString());
-                current.Clear();
+                output.Add((groupStart, groupEnd, paraIndex));
+                groupStart = -1;
+                groupEnd = -1;
             }
 
-            if (clause.Length <= MaxChunkChars)
+            if (cEnd - cStart <= MaxChunkChars)
             {
-                if (current.Length > 0 && NeedsSpaceBetween(current[^1], clause[0]))
-                    current.Append(' ');
-                current.Append(clause);
+                if (groupStart < 0) groupStart = cStart;
+                groupEnd = cEnd;
             }
             else
             {
-                if (current.Length > 0)
+                if (groupStart >= 0)
                 {
-                    output.Add(current.ToString());
-                    current.Clear();
+                    output.Add((groupStart, groupEnd, paraIndex));
+                    groupStart = -1;
+                    groupEnd = -1;
                 }
-
-                HardWrap(clause, output);
+                HardWrapSpan(text, cStart, cEnd, paraIndex, output);
             }
         }
 
-        if (current.Length > 0)
-            output.Add(current.ToString());
+        if (groupStart >= 0)
+            output.Add((groupStart, groupEnd, paraIndex));
     }
 
-    private static void HardWrap(string text, List<string> output)
+    private static void HardWrapSpan(
+        string text,
+        int start,
+        int end,
+        int paraIndex,
+        List<(int Start, int End, int ParaIndex)> output)
     {
-        int start = 0;
-        while (start < text.Length)
+        int cur = start;
+        while (cur < end)
         {
-            int len = Math.Min(MaxChunkChars, text.Length - start);
-            if (start + len < text.Length)
+            int segEnd = Math.Min(cur + MaxChunkChars, end);
+            if (segEnd < end)
             {
-                int spaceIdx = text.LastIndexOf(' ', start + len - 1, Math.Min(len, 40));
-                if (spaceIdx > start + 20)
-                    len = spaceIdx - start;
+                int searchWindow = Math.Min(segEnd - cur, 40);
+                int spaceIdx = text.LastIndexOf(' ', segEnd - 1, searchWindow);
+                if (spaceIdx > cur + 20)
+                    segEnd = spaceIdx;
             }
 
-            string piece = text.Substring(start, len).Trim();
-            if (!string.IsNullOrEmpty(piece))
-                output.Add(piece);
-            start += len;
-            while (start < text.Length && text[start] == ' ')
-                start++;
+            int s = cur;
+            int e = segEnd;
+            TrimSpan(text, ref s, ref e);
+            if (e > s)
+                output.Add((s, e, paraIndex));
+
+            cur = segEnd;
+            while (cur < end && char.IsWhiteSpace(text[cur]))
+                cur++;
         }
     }
 
-    private static bool NeedsSpaceBetween(char prev, char next)
+    private static void TrimSpan(string text, ref int start, ref int end)
     {
-        return char.IsAsciiLetterOrDigit(prev) && char.IsAsciiLetterOrDigit(next);
+        while (start < end && char.IsWhiteSpace(text[start])) start++;
+        while (end > start && char.IsWhiteSpace(text[end - 1])) end--;
     }
 }

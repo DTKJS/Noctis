@@ -264,11 +264,26 @@ Run("SecretProtector encrypts API keys on disk with DPAPI and survives tampering
 
 Run("TtsTextSplitter cleans markdown and splits mixed ZH/EN paragraphs cleanly", () =>
 {
-    var chunks = TtsTextSplitter.Split("We propose **Transformer** architecture. 我们提出了一种全新的架构！详见 https://example.com/paper 。\n第二段继续验证分句效果。");
-    AssertTrue(chunks.Count >= 2, "Expected multiple speakable chunks");
-    AssertTrue(chunks.All(c => !c.Contains("**") && !c.Contains("https://")), "Markdown and URLs should be stripped");
-    AssertTrue(chunks.Any(c => c.Contains("Transformer")), "English technical term must be preserved");
-    AssertTrue(chunks.Any(c => c.Contains("第二段")), "Second paragraph must be preserved");
+    string sample = "We propose **Transformer** architecture. 我们提出了一种全新的架构！详见 https://example.com/paper 。\n第二段继续验证分句效果。";
+    var spans = TtsTextSplitter.SplitWithSpans(sample);
+    AssertTrue(spans.Count >= 2, "Expected multiple speakable chunks");
+    AssertTrue(spans.All(c => !c.SpeakText.Contains("**") && !c.SpeakText.Contains("https://")), "Markdown and URLs should be stripped");
+    AssertTrue(spans.Any(c => c.SpeakText.Contains("Transformer")), "English technical term must be preserved");
+    AssertTrue(spans.Any(c => c.SpeakText.Contains("第二段")), "Second paragraph must be preserved");
+    foreach (var sp in spans)
+    {
+        AssertTrue(sp.Start >= 0 && sp.Length > 0 && sp.Start + sp.Length <= sample.Length, "Span offsets must remain within original text");
+    }
+    string lastSlice = sample.Substring(spans[^1].Start, spans[^1].Length);
+    AssertEqual("第二段继续验证分句效果。", lastSlice, "Last span must point to exact original sentence");
+
+    // Skip paired (), （）, [], 【】 and nested brackets while preserving display span offsets & stray unclosed brackets
+    string bracketSample = "空气处理机组 (AHU) 提升了性能系数（例如性能系数 (COP)）[1-3]。\n（纯括号注释应整句跳过）。\n未闭合括号 (仍应保留正文。";
+    var skipped = TtsTextSplitter.SplitWithSpans(bracketSample, skipBrackets: true);
+    AssertEqual(2, skipped.Count, "Pure-bracket sentence should be skipped completely");
+    AssertEqual("空气处理机组提升了性能系数。", skipped[0].SpeakText);
+    AssertTrue(bracketSample.Substring(skipped[0].Start, skipped[0].Length).Contains("(AHU)"), "Original display span must still cover full sentence");
+    AssertTrue(skipped[1].SpeakText.Contains("仍应保留正文"), "Unclosed stray bracket must not swallow remaining text");
 });
 
 Run("HotkeySpec parses modifiers, function keys, and rejects bare letters", () =>

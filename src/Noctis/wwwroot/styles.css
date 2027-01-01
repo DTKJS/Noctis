@@ -580,6 +580,22 @@ kbd {
   background: rgba(138, 180, 248, 0.28);
 }
 
+/* Active Sentence Reading Highlight (Zero Layout Shift) */
+.tts-highlight {
+  background: rgba(138, 180, 248, 0.24);
+  color: inherit;
+  border-radius: 5px;
+  padding: 1px 3px;
+  margin: -1px -3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background 0.16s ease;
+}
+
+body[data-theme="light"] .tts-highlight {
+  background: rgba(26, 115, 232, 0.16);
+}
+
 .stream-caret {
   display: inline-block;
   width: 6px;

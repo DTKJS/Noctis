@@ -11,7 +11,7 @@
     <LangVersion>latest</LangVersion>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\noctis.ico</ApplicationIcon>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>Noctis Translator</Product>
     <Description>Antigravity-inspired dark desktop translator for reading academic papers</Description>
   </PropertyGroup>

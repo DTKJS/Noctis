@@ -98,21 +98,22 @@ public sealed class AzureSpeechEngine
     public async Task SynthesizeStreamingAsync(
         string text,
         double speed,
-        Func<int, int, string, int, Task> onChunkReady,
-        CancellationToken cancellationToken)
+        Func<int, int, TtsChunk, string, int, Task> onChunkReady,
+        CancellationToken cancellationToken,
+        bool skipBrackets = false)
     {
-        var chunks = TtsTextSplitter.Split(text);
+        var chunks = TtsTextSplitter.SplitWithSpans(text, skipBrackets);
         if (chunks.Count == 0)
             return;
 
         for (int i = 0; i < chunks.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            byte[] mp3 = await SynthesizeChunkAsync(chunks[i], speed, cancellationToken).ConfigureAwait(false);
+            byte[] mp3 = await SynthesizeChunkAsync(chunks[i].SpeakText, speed, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
             string b64 = Convert.ToBase64String(mp3);
-            await onChunkReady(i, chunks.Count, b64, 24000).ConfigureAwait(false);
+            await onChunkReady(i, chunks.Count, chunks[i], b64, 24000).ConfigureAwait(false);
         }
     }
 

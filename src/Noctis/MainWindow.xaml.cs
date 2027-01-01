@@ -575,6 +575,8 @@ public partial class MainWindow : Window
             _settings.TtsModelPath = tmpStr.Trim();
         if (patch.TryGetProperty("ttsSpeed", out var tsp))
             _settings.TtsSpeed = Math.Clamp(Math.Round(tsp.GetDouble(), 2), 0.7, 1.5);
+        if (patch.TryGetProperty("ttsSkipBrackets", out var tsb))
+            _settings.TtsSkipBrackets = tsb.GetBoolean();
         if (patch.TryGetProperty("glossaryEnabled", out var ge))
             _settings.GlossaryEnabled = ge.GetBoolean();
         if (patch.TryGetProperty("translationDomain", out var td) && td.GetString() is { } tdStr)
@@ -1094,7 +1096,7 @@ public partial class MainWindow : Window
     {
         StopActiveSpeak();
 
-        string text = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+        string text = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "") : "";
         string target = root.TryGetProperty("target", out var tgtEl) ? (tgtEl.GetString() ?? "result") : "result";
         long requestId = root.TryGetProperty("requestId", out var idEl) && idEl.TryGetInt64(out long parsed) ? parsed : 0;
 
@@ -1104,9 +1106,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        bool skipBrackets = _settings.TtsSkipBrackets;
         if (_settings.TtsEngine == "system")
         {
-            PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, reason = "configured" });
+            var sysChunks = TtsTextSplitter.SplitWithSpans(text, skipBrackets)
+                .Select(c => new { text = c.SpeakText, start = c.Start, length = c.Length })
+                .ToArray();
+            PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, chunks = sysChunks, reason = "configured" });
             return;
         }
 
@@ -1136,7 +1142,7 @@ public partial class MainWindow : Window
                         await azureSpeech.SynthesizeStreamingAsync(
                             text,
                             speed,
-                            (idx, total, b64, sampleRate) =>
+                            (idx, total, chunk, b64, sampleRate) =>
                             {
                                 if (!ct.IsCancellationRequested)
                                 {
@@ -1151,6 +1157,8 @@ public partial class MainWindow : Window
                                                 target,
                                                 index = idx,
                                                 total,
+                                                start = chunk.Start,
+                                                length = chunk.Length,
                                                 wavBase64 = b64,
                                                 sampleRate
                                             });
@@ -1159,7 +1167,8 @@ public partial class MainWindow : Window
                                 }
                                 return Task.CompletedTask;
                             },
-                            ct).ConfigureAwait(false);
+                            ct,
+                            skipBrackets).ConfigureAwait(false);
 
                         if (!ct.IsCancellationRequested)
                         {
@@ -1184,7 +1193,7 @@ public partial class MainWindow : Window
                     text,
                     modelPath,
                     speed,
-                    (idx, total, wavBase64, sampleRate) =>
+                    (idx, total, chunk, wavBase64, sampleRate) =>
                     {
                         if (!ct.IsCancellationRequested)
                         {
@@ -1199,6 +1208,8 @@ public partial class MainWindow : Window
                                         target,
                                         index = idx,
                                         total,
+                                        start = chunk.Start,
+                                        length = chunk.Length,
                                         wavBase64,
                                         sampleRate
                                     });
@@ -1207,7 +1218,8 @@ public partial class MainWindow : Window
                         }
                         return Task.CompletedTask;
                     },
-                    ct).ConfigureAwait(false);
+                    ct,
+                    skipBrackets).ConfigureAwait(false);
 
                 if (ct.IsCancellationRequested)
                     return;
@@ -1221,7 +1233,10 @@ public partial class MainWindow : Window
                     }
                     else
                     {
-                        PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, reason = "missingModel" });
+                        var sysChunks = TtsTextSplitter.SplitWithSpans(text, skipBrackets)
+                            .Select(c => new { text = c.SpeakText, start = c.Start, length = c.Length })
+                            .ToArray();
+                        PostToUi(new { type = "ttsFallbackSystem", requestId, target, text, chunks = sysChunks, reason = "missingModel" });
                     }
                 });
             }

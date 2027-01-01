@@ -81,10 +81,11 @@ public sealed class LocalTtsService : IDisposable
         string text,
         string? configuredModelPath,
         double speed,
-        Func<int, int, string, int, Task> onChunkReady,
-        CancellationToken cancellationToken)
+        Func<int, int, TtsChunk, string, int, Task> onChunkReady,
+        CancellationToken cancellationToken,
+        bool skipBrackets = false)
     {
-        var chunks = TtsTextSplitter.Split(text);
+        var chunks = TtsTextSplitter.SplitWithSpans(text, skipBrackets);
         if (chunks.Count == 0)
             return true;
 
@@ -108,8 +109,8 @@ public sealed class LocalTtsService : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                string chunk = chunks[i];
-                var audio = _tts.Generate(chunk, safeSpeed, speakerId: 0);
+                var chunk = chunks[i];
+                var audio = _tts.Generate(chunk.SpeakText, safeSpeed, speakerId: 0);
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -118,7 +119,7 @@ public sealed class LocalTtsService : IDisposable
                     {
                         byte[] wavBytes = EncodePcm16Wav(samples, audio.SampleRate);
                         string base64 = Convert.ToBase64String(wavBytes);
-                        await onChunkReady(i, chunks.Count, base64, audio.SampleRate).ConfigureAwait(false);
+                        await onChunkReady(i, chunks.Count, chunk, base64, audio.SampleRate).ConfigureAwait(false);
                     }
                 }
                 finally
