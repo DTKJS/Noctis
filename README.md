@@ -16,7 +16,7 @@
 
 前往 [Releases](https://github.com/DTKJS/Noctis/releases/latest) 下载最新版安装包（`Noctis-Setup-1.2.1.exe`）直接安装（已内置 `.NET 10` 运行时，无需管理员权限）。
 
-> 如需启用 **MeloTTS 本地 AI 朗读**，可从 [sherpa-onnx tts-models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 下载 `vits-melo-tts-zh_en.tar.bz2` 解压到任意磁盘目录，并在 Noctis 设置中指定路径（未安装时自动使用系统自带离线语音）。
+> **API 注册与离线配置教程**：详见 [配置与 API 注册指南](docs/SETUP_GUIDE.md)（包含 Azure Translator / Azure 晓晓语音 F0 免费申请、腾讯云 TMT、本地 Ollama 非 C 盘安装、MeloTTS 纯离线朗读及 AI 术语库配置）。
 
 ## 快捷键
 
