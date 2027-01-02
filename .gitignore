@@ -20,6 +20,9 @@ Noctis.exe
 *.suo
 *.log
 
+# Local promo video renders & tools
+promo/
+
 # Local secrets & configs
 settings.json
 .env
