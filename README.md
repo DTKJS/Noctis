@@ -231,6 +231,12 @@ dotnet run --project src/Noctis/Noctis.csproj
 Required Notice: Copyright (c) 2026 DTKJS (https://github.com/DTKJS/Noctis)
 ```
 
+---
+
+## 致谢
+
+特别致谢 **Gemini Neon** 与 **Google Antigravity** 在本项目架构设计、功能开发与文档完善过程中的协助开发。
+
 <div align="center">
   <sub>如果 Noctis 帮你的论文阅读变得更顺畅，欢迎点一颗 ⭐ <strong>Star</strong> 支持！</sub>
 </div>
