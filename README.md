@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/hero_banner.png" alt="Noctis — Antigravity Dark Desktop Translator for Windows" width="100%" />
+<img src="docs/assets/hero_banner.png" alt="Noctis — Minimalist Dark Desktop Translator for Windows" width="100%" />
 
 <br />
 
@@ -54,8 +54,8 @@
   <img src="docs/assets/preview_workspace.png" alt="Noctis 双形态工作台、PDF 断行修复与中英独立字体预览" width="100%" />
 </p>
 
-### 1. Antigravity 暗黑美学与双形态窗口
-- **无边框深炭黑界面**：采用 Google Antigravity 风格的 `#131314` 深炭黑画布与无框流式阅读布局，支持暗黑 / 浅色主题切换。
+### 1. 极简暗黑美学与双形态窗口
+- **无边框深炭黑界面**：采用 `#131314` 深炭黑画布与极简无框流式阅读布局，支持暗黑 / 浅色主题切换。
 - **完整对照栏 + `Alt + M` 极简迷你条**：一键在侧边常驻对照栏与超紧凑悬浮迷你条之间切换，阅读 PDF 不遮挡正文。
 - **顺手窗口控制**：支持**四边八向自由拖拽缩放**、屏幕左/右侧贴边吸附、置顶常驻与关闭隐藏到系统托盘。
 - **中英正文独立字体**：正文支持分别选用 Windows 本机任意中文字体与英文字体，而顶栏、按钮、设置面板等所有 UI 控件严格锁定系统原生清晰字体，长时间阅读不累眼。
@@ -159,7 +159,7 @@ Noctis/
 ├── src/
 │   ├── Noctis/                  # WPF + WebView2 桌面宿主、全局热键、Ollama/MeloTTS 本地服务
 │   │   ├── Services/            # GlobalCaptureService · OllamaService · LocalTtsService · TrayService
-│   │   └── wwwroot/             # Antigravity 深色 UI (index.html / styles.css / app.js)
+│   │   └── wwwroot/             # 极简深色 Web UI (index.html / styles.css / app.js)
 │   └── Noctis.Core/             # 纯 .NET 10 核心库（翻译引擎、DPAPI、PDF 清洗、术语引擎、TTS 分句）
 │       ├── Security/            # SecretProtector (Windows DPAPI)
 │       ├── Speech/              # AzureSpeechEngine (SSML 24kHz MP3 流式合成)
